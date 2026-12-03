@@ -28,7 +28,7 @@ Russian version: [README.ru.md](README.ru.md)
 
 ![Ai ReaStems settings with the model catalog and engine options](Media/screenshots/settings.png)
 
-The screenshots show the 0.2.4 interface; the current installer is 0.2.5.
+The screenshots show the 0.2.4 interface; the current installer is 0.2.6.
 
 ## Models
 
@@ -95,7 +95,7 @@ are downloaded separately from the Ai ReaStems settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.2.5_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.2.6_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 the stems.cpp Vulkan/CPU engine, hooks up ReaImGui if needed and adds the

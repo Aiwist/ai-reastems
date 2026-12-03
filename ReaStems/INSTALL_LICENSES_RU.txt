@@ -1,4 +1,4 @@
-Ai ReaStems 0.2.5 — сведения о компонентах
+Ai ReaStems 0.2.6 — сведения о компонентах
 
 Ai ReaStems (Aiwist). Исходный Lua-код адаптирован из Ai Transcriber Plus и
 распространяется под Apache License 2.0. См. licenses/AiReaStems-APACHE-2.0.txt.

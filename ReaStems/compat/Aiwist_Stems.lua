@@ -1,5 +1,5 @@
 -- @description Ai ReaStems — совместимый запуск
--- @version 0.2.5
+-- @version 0.2.6
 
 local target = reaper.GetResourcePath() .. '/Scripts/Aiwist/ReaStems/Aiwist_ReaStems.lua'
 if reaper.file_exists(target) then

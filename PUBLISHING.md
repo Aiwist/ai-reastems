@@ -1,12 +1,17 @@
 # Выпуск Ai ReaStems на GitHub
 
-- Предлагаемое имя репозитория — `Ai-ReaStems`.
+- Репозиторий проекта — `Aiwist/ai-reastems`.
 - Короткое описание — «Локальное разделение аудио на стемы в REAPER на базе stems.cpp».
 - Ветка репозитория по умолчанию — `main`. В ней находятся README и два скриншота в `Media/screenshots/`.
-- Тег GitHub Release — `v0.2.5`. Заголовок — **Ai ReaStems 0.2.5**. Текст — из
+- Тег GitHub Release — `v0.2.6`. Заголовок — **Ai ReaStems 0.2.6**. Текст — из
   [RELEASE_NOTES.md](RELEASE_NOTES.md).
-- В **Release assets** приложите `Ai_ReaStems_Setup_0.2.5_Windows.zip`
-  и `Ai_ReaStems_Setup_0.2.5_Windows.zip.sha256` из `D:\!Release`.
+- В **Release assets** приложите `Ai_ReaStems_Setup_0.2.6_Windows.zip`
+  и `Ai_ReaStems_Setup_0.2.6_Windows.zip.sha256` из `D:\!Release`.
+
+После публикации тега, ZIP и контрольной суммы проверьте доступность файлов
+по ссылкам из `index.xml`. Затем опубликуйте подготовленный коммит общего
+индекса `Aiwist/ai-scripts` с добавленной версией 0.2.6. Предыдущий выпуск
+доступен в общем индексе.
 
 Содержимое репозитория включает исходники и зависимые файлы для сборки
 установщика. Для пользователей укажите установочный ZIP из **Release
@@ -16,6 +21,7 @@ assets**. Модели, отчёты и рабочий кэш хранятся �
 
 ```powershell
 python tools/prepare_payload.py
+python tools/make_index.py
 python tools/package_release.py --output-dir 'D:\!Release'
 ```
 

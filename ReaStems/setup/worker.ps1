@@ -58,6 +58,36 @@ function Get-ExistingResult([string]$Id,$Entry){
     })
     return ,$files
 }
+function Get-StemsModelArgument([string]$Model,[string]$WorkDir){
+    # The Windows CLI uses ANSI argv but the GGUF reader expects UTF-8.
+    # A relative ASCII path can cross a Unicode ancestor without naming it.
+    if($Model -cnotmatch '[^\x20-\x7e]'){return $Model}
+    $ancestor=$WorkDir
+    $up=''
+    while($ancestor){
+        $prefix=$ancestor.TrimEnd('\')+'\'
+        if($Model.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){
+            $relative=$up+$Model.Substring($prefix.Length)
+            if($relative -cnotmatch '[^\x20-\x7e]'){return $relative}
+            break
+        }
+        $ancestor=[IO.Path]::GetDirectoryName($ancestor)
+        $up+='..\'
+    }
+}
+function Copy-StemsModel([string]$Model,[string]$Destination){
+    $source=[IO.File]::OpenRead($Model)
+    try{
+        $target=[IO.File]::Open($Destination,'CreateNew','Write','None')
+        try{
+            $buffer=[byte[]]::new(8MB)
+            while(($length=$source.Read($buffer,0,$buffer.Length)) -gt 0){
+                Assert-AitNotCancelled
+                $target.Write($buffer,0,$length)
+            }
+        }finally{$target.Dispose()}
+    }finally{$source.Dispose()}
+}
 function Invoke-Separation($Config,$Entry){
     if($Config.duration -le 0 -or $Config.duration -gt 1500 -or $Config.device -cnotin @('auto','cpu')){throw 'Неверные параметры фрагмента.'}
     $model=[IO.Path]::GetFullPath([string]$Config.weights)
@@ -85,11 +115,32 @@ function Invoke-Separation($Config,$Entry){
     if(-not $cached){
         $separated=Join-Path $work 'stems'
         [void][IO.Directory]::CreateDirectory($separated)
-        $engineArguments=@('--model',$model,'--input',$input,'--out',$separated,'--float32','--stems',($Entry.stems -join ','))
-        if($Config.device -ceq 'cpu'){$engineArguments+=@('--device','cpu')}
-        Write-AitEvent 'separating' ('Разделение через '+$Entry.label+'…')
+        $modelArgument=Get-StemsModelArgument $model $work
+        $localModel=$null
         $log=Join-Path $work 'inference.log'
-        $code=Invoke-AiLiveProcess (Join-Path $runtime.root 'stems-split.exe') $engineArguments $log -TimeoutSeconds 3600 -OwnProcess
+        try{
+            if(-not $modelArgument){
+                # Different Unicode folders may have no ASCII relative path.
+                # A job-local hard link avoids duplicating the verified model when possible.
+                $modelArgument='model-'+[guid]::NewGuid().ToString('N')+'.gguf'
+                $localModel=Join-Path $work $modelArgument
+                Assert-AitOrdinaryPath $localModel
+                Write-AitEvent 'checking' 'Подготовка пути к модели для движка…'
+                try{
+                    if((Get-Item -LiteralPath $model).IsReadOnly){throw 'Read-only model'}
+                    $null=New-Item -ItemType HardLink -Path $localModel -Value $model -ErrorAction Stop
+                }catch{
+                    Assert-AitNotCancelled
+                    Copy-StemsModel $model $localModel
+                }
+            }
+            $engineArguments=@('--model',$modelArgument,'--input','input.wav','--out','stems','--float32','--stems',($Entry.stems -join ','))
+            if($Config.device -ceq 'cpu'){$engineArguments+=@('--device','cpu')}
+            Write-AitEvent 'separating' ('Разделение через '+$Entry.label+'…')
+            $code=Invoke-AiLiveProcess (Join-Path $runtime.root 'stems-split.exe') $engineArguments $log -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+        }finally{
+            if($localModel){[IO.File]::Delete($localModel)}
+        }
         if($code -ne 0){throw ('stems.cpp завершился с кодом '+$code+'. '+(Read-AitLogTail $log))}
         $sizes=@{}
         foreach($stem in $Entry.stems){

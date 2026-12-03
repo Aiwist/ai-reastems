@@ -140,13 +140,14 @@ function Invoke-AiLiveProcess {
     param([string]$FilePath, [string[]]$Arguments, [string]$LogPath,
           [string]$Label, [string]$MonitorFile, [string]$HeaderPath, [int]$TimeoutSeconds = 0,
           [long]$ProgressBaseBytes = 0, [long]$ProgressTotalBytes = -1, [long]$SizeLimitBytes = 0,
-          [switch]$OwnProcess)
+          [switch]$OwnProcess, [string]$WorkingDirectory)
     Assert-AitNotCancelled
     if (-not $Label) { $Label = [IO.Path]::GetFileName($FilePath) }
     $state = New-AiProgressState $Label $LogPath
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $FilePath
     $info.Arguments = (@($Arguments | ForEach-Object { ConvertTo-AiProcessArgument $_ }) -join ' ')
+    if ($WorkingDirectory) { $info.WorkingDirectory = $WorkingDirectory }
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true
