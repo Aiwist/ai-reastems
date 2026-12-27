@@ -5,6 +5,7 @@ local Storage = dofile(here .. '/storage.lua')
 local Audio = dofile(here .. '/stem_audio.lua')
 local Identity = dofile(here .. '/drum_source.lua')
 local Hidden = dofile(here .. '/hidden_runner.lua')
+local Preview = dofile(here .. '/preview.lua')
 local Runtime = dofile(here .. '/audio_cpp_runtime.lua')
 local rate, chunk_size, tail = 44100, 4096, 11025
 local function payload_header(frames)
@@ -80,6 +81,9 @@ return function(r, directory, section)
 
   local ok, prefs = pcall(J.decode, r.GetExtState(section, 'separation'))
   prefs = ok and type(prefs) == 'table' and prefs or {}
+  self.preview, self.history = Preview.new(r,Audio), {}
+  self.review_enabled = prefs.review ~= false
+  self.at_end = prefs.at_end == true
   self.split_model = prefs.model
   if not catalog.models[self.split_model] then
     self.split_model = catalog.order[1]
@@ -90,6 +94,7 @@ return function(r, directory, section)
   self.split_outputs = type(prefs.outputs) == 'table' and prefs.outputs or {}
 
   function self:save_settings()
+    prefs.review, prefs.at_end = self.review_enabled, self.at_end
     prefs.model, prefs.outputs = self.split_model, self.split_outputs
     r.SetExtState(section, 'separation', J.encode(prefs), true)
   end
@@ -276,6 +281,45 @@ return function(r, directory, section)
     self.pending_wavs = nil
   end
 
+  -- Validate every path before it reaches the waveform reader, SWS or import.
+  local function checked_result(result)
+    local binding = guard()
+    local names, by_name, files = self:stem_names(self.job.model), {}, {}
+    local prefix = root:gsub('\\', '/') .. '/stems_jobs/'
+    for _,stem in ipairs(result.stems) do
+      local wav = stem.wav:gsub('\\','/')
+      local id,part = wav:sub(#prefix+1):match('^(%x+)/stems/([a-z_]+)%.wav$')
+      assert(wav:sub(1,#prefix):lower()==prefix:lower() and id and #id==32 and part==stem.name and
+        not by_name[part], 'Не удалось проверить путь стема.')
+      by_name[part]=wav
+    end
+    for _,name in ipairs(names) do
+      local wav=assert(by_name[name],'Нет стема: '..name)
+      local spec=Audio.wav(wav)
+      assert(spec.frames>=spec.rate+math.floor(binding.source.duration*spec.rate+.5),'Стем короче исходного аудио.')
+      files[#files+1]={name=name,wav=wav,spec=spec,peaks={}}
+    end
+    return {stems=files,seconds=binding.source.duration,backend=result.backend,cached=result.cached,
+      model=self.job.model,project=binding.project_ptr,key=binding.source.fingerprint,time=os.date('%H:%M:%S'),
+      original={wav=self.job.work..'/input.wav'}}
+  end
+
+  local function open_review(result)
+    self.review,self.phase,self.progress=result,'review',1
+    self.windows_done,self.windows_total,self.indeterminate=nil,nil,false
+    self.message,self.warning,self.error=nil,nil,nil
+  end
+  function self:revisit(entry)
+    assert(not self:busy() and not storage.restart_required)
+    self:refresh_selection()
+    local binding=guard()
+    assert(binding.project_ptr==entry.project and binding.source.fingerprint==entry.key,
+      'Выберите исходные аудиофрагменты этого разделения.')
+    self.job={id=r.genGuid():gsub('[^%x]',''),action='separate',model=entry.model,started=r.time_precise()}
+    self.cancel_requested=false
+    open_review(entry)
+  end
+
   local function begin_import(result)
     local binding = guard()
     local top = Audio.media_folder(r, binding.project_ptr, self.job.id)
@@ -285,7 +329,7 @@ return function(r, directory, section)
     self.windows_done, self.windows_total, self.indeterminate = nil, nil, false
     self.message = result.cached and 'Стемы взяты из кэша. Сохранение WAV…' or 'Сохранение WAV…'
     self.importer = coroutine.create(function()
-      local files, seen, expected = {}, {}, 0
+      local files, expected = {}, 0
       for _ in pairs(self.choices) do expected = expected + 1 end
       local function checkpoint()
         coroutine.yield()
@@ -293,17 +337,7 @@ return function(r, directory, section)
       end
       for _, stem in ipairs(result.stems) do
         if self.choices[stem.name] then
-          -- The worker returns names from the pinned catalogue; do not let
-          -- an inconsistent on-disk result resolve to another file.
-          local stem_id = assert(stem.name:match('^[a-z_]+$'))
-          assert(not seen[stem_id], 'Повторяющийся стем в ответе движка.')
-          seen[stem_id] = true
-          local wav = stem.wav:gsub('\\', '/')
-          local prefix = root:gsub('\\', '/') .. '/stems_jobs/'
-          local path_key = wav:sub(#prefix + 1)
-          local cached_id, stem_file = path_key:match('^(%x+)/stems/([a-z_]+)%.wav$')
-          assert(wav:sub(1, #prefix):lower() == prefix:lower() and cached_id and #cached_id == 32 and stem_file == stem_id,
-            'Не удалось открыть подготовленный стем.')
+          local stem_id, wav = stem.name, stem.wav
           self.message = string.format(self.language == 'en' and 'Saving WAV %d/%d · %s' or 'Сохранение WAV %d/%d · %s',
             #files + 1, expected, stem_id)
           local path = top .. '/' .. stem_id .. '.wav'
@@ -318,14 +352,29 @@ return function(r, directory, section)
       end
       guard()
       assert(#files == expected and expected > 0, 'Движок не вернул все выбранные стемы.')
-      Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files)
+      Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files, self.at_end)
       self.pending_wavs = nil
       self.progress, self.message = 1, 'Создано аудиодорожек: ' .. #files ..
         (result.cached and ' · кэш' or '') .. ' · ' .. (result.backend or ''):upper()
     end)
   end
 
+  function self:insert_review(marked)
+    local reviewed=assert(self.review)
+    self.preview:stop()
+    self.choices={}
+    for _,stem in ipairs(reviewed.stems) do
+      if marked[stem.name]~=false then self.choices[stem.name]=true end
+    end
+    assert(next(self.choices),'Выберите хотя бы один стем.')
+    self.job.started=r.time_precise()
+    self.review=nil
+    begin_import(reviewed)
+  end
+
   function self:fail(problem)
+    self.preview:stop()
+    self.review=nil
     if self.job and self.job.action ~= 'separate' then r.DeleteExtState(section, 'component_job', true) end
     if self.phase == 'running' and self.job then
       pcall(J.write, self.job.work .. '/cancel.request', 'cancel\n')
@@ -356,7 +405,13 @@ return function(r, directory, section)
     return Support.create(r, J, root, summary, Support.prefixes(r, storage), summary.job_id)
   end
   function self:cancel()
-    if self.phase == 'running' then
+    if self.phase == 'review' then
+      self.preview:stop()
+      self.review,self.job,self.phase,self.message,self.warning=nil,nil,'idle',nil,nil
+      self.selection_signature=nil
+      self:refresh_selection()
+      return
+    elseif self.phase == 'running' then
       assert(J.write(self.job.work .. '/cancel.request', 'cancel\n'))
     elseif self.phase == 'exporting' then
       release_input()
@@ -368,6 +423,7 @@ return function(r, directory, section)
     self.message = 'Операция отменяется…'
   end
   function self:shutdown()
+    self.preview:stop()
     if self.job and self.job.action == 'separate' then
       if self.phase == 'importing' and self.importer then
         self.cancel_requested = true
@@ -396,6 +452,11 @@ return function(r, directory, section)
       if self.phase == 'idle' then
         if self.attach_pending then self:attach_shared_engine() end
         self:refresh_selection()
+        return
+      end
+      if self.phase == 'review' then
+        guard()
+        self.preview:tick(self.review)
         return
       end
       if self.phase == 'exporting' then export_chunk(); return end
@@ -430,7 +491,10 @@ return function(r, directory, section)
           return
         end
         if result.ok and job.action == 'separate' then
-          begin_import(result)
+          local completed=checked_result(result)
+          table.insert(self.history,1,completed)
+          if #self.history>6 then table.remove(self.history) end
+          if self.review_enabled then open_review(completed) else begin_import(completed) end
         else
           self.phase, self.job = 'idle', nil
           self.progress, self.message = 1, result.message or 'Операция отменена.'

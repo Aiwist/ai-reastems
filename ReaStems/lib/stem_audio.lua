@@ -110,12 +110,12 @@ function M.build_peaks(r,path,yield_fn,progress)
   local ok,problem=pcall(M.build_source_peaks,r,pcm,yield_fn,progress)
   r.PCM_Source_Destroy(pcm);assert(ok,problem)
 end
-function M.insert_stems(r,project,track,source,files)
+function M.insert_stems(r,project,track,source,files,at_end)
   local created={};local began=false
   r.PreventUIRefresh(1)
   local ok,problem=xpcall(function()
     r.Undo_BeginBlock2(project);began=true
-    local index=math.floor(r.GetMediaTrackInfo_Value(track,'IP_TRACKNUMBER'))
+    local index=at_end and r.CountTracks(project) or math.floor(r.GetMediaTrackInfo_Value(track,'IP_TRACKNUMBER'))
     for i,file in ipairs(files)do
       local before=r.CountTracks(project)
       r.InsertTrackAtIndex(index+i-1,true)

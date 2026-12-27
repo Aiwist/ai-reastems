@@ -3,7 +3,7 @@
 Ai ReaStems splits audio into stems right inside REAPER. Select audio on a
 track, pick a model and choose which stems to add to the project. Processing
 runs locally through audio.cpp. Every selected stem appears on its own track
-below the source item.
+below the source or at the end of the project.
 
 Russian version: [README.ru.md](README.ru.md)
 
@@ -18,15 +18,15 @@ Russian version: [README.ru.md](README.ru.md)
 
 ## Interface
 
-**Main window** · model selection and stems to insert into the project.
+Select one or more items on one track. Choose an installed model and device,
+then click the instrument tiles you want. Narrow windows use a compact list.
+The top waveform controls the REAPER transport before separation.
 
-![Ai ReaStems main window with the MDX23C DrumSep model and drum stems selected](Media/screenshots/main-window.png)
-
-**Settings** · model catalog, engine updates and storage folders.
-
-![Ai ReaStems settings with the model catalog and engine options](Media/screenshots/settings.png)
-
-The screenshots show the layout in version 0.2.4.
+With **Review before inserting** enabled, you can change the selection after
+separation. Install SWS to audition an individual stem or the rendered source
+in this view. Click **Insert into project** to add the checked tracks.
+Turn review off for immediate insertion. The history icon reopens recent
+results for the same unchanged source while this window is open.
 
 ## Models
 
@@ -71,7 +71,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.4.1_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.5.0_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.

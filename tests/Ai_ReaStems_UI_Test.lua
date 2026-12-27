@@ -117,7 +117,7 @@ local ok, failure = xpcall(function()
       return false, value
     end,
     ImGui_Button = function(ctx, label, ...)
-      if label == 'РАЗДЕЛИТЬ НА СТЕМЫ##separate' then
+      if label == 'Разделить на стемы##separate' then
         local model = backend.module.split_model or 'none'
         drawn[model] = (drawn[model] or 0) + 1
         if frames == 6 then assert(disabled_stack[#disabled_stack], 'Разделение доступно без модели.') end
@@ -159,6 +159,9 @@ local ok, failure = xpcall(function()
   local gui = dofile(root .. '/lib/ui.lua')(api, backend, {
     language = 'ru', scale = 1, theme = 'cyan',
   }, 'Ai ReaStems — проверка', version, function() end)
+  function backend.module:engine()
+    return {variant='cuda13.3',version='0.9.9'},true
+  end
   backend.module.binding = nil
   backend.module.selection_issue = nil
   local flags = r.ImGui_ConfigFlags_NoSavedSettings and r.ImGui_ConfigFlags_NoSavedSettings() or 0
