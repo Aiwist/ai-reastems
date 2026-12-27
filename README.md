@@ -71,7 +71,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.3.2_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.4.0_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.
@@ -104,6 +104,19 @@ The **Stem separation engine** section checks official GitHub releases on
 request, reuses installed builds, and allows rollback. Each installation
 pins its own engine version. Compatible GGUF models already present in the
 shared audio.cpp models folder can also be reused.
+
+Select a device for the current build under **Separation model**. **Auto** uses
+the active build and may retry on CPU if GPU memory runs out. An explicit GPU
+selection reports the error without retrying on CPU.
+
+Open **Settings → Stem separation engine**, choose **CUDA** for NVIDIA,
+**Vulkan** for a compatible GPU, or **CPU**, then press **Apply selection**.
+If a compatible build is missing, press **Install / update audio.cpp**.
+Startup checks local files only. GitHub releases are fetched on request.
+
+Open **audio.cpp versions** to install a specific release, switch back to the
+previous build, or preview cleanup. Builds pinned in the shared registry are
+kept, including rollback versions.
 
 Choose a local version of audio.cpp (0.9.9 or later) under **Installed builds**.
 The script checks compatibility before switching. If a model fails SHA-256

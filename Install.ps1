@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 # Use this host's built-in modules even when launched from a different PowerShell edition.
 $env:PSModulePath=$PSHOME+'\Modules'
-$script:SetupVersion='0.3.2'
+$script:SetupVersion='0.4.0'
 $script:SetupPayloadRoot=Join-Path $PSScriptRoot 'ReaStems'
 function Get-SetupSafePath([string]$Root,[string]$Relative) {
     $base=[IO.Path]::GetFullPath($Root).TrimEnd('\')
@@ -82,6 +82,14 @@ function Install-AiReaStems([string]$ResourcePath,[string]$SourceRoot=$script:Se
     $backup=Get-SetupSafePath $target ('_update_backup/setup_'+$script:SetupVersion+'_'+[guid]::NewGuid().ToString('N'))
     Assert-SetupOrdinaryPath $backup
     [void][IO.Directory]::CreateDirectory($target)
+    # Share the worker mutex even when a ReaPack installation has no setup lock file.
+    $key=[IO.Path]::GetFullPath($target).TrimEnd('\').ToLowerInvariant()
+    $appId='app-'+(Get-SetupHash ([Text.Encoding]::UTF8.GetBytes($key))).Substring(0,24)
+    $gate=[Threading.Mutex]::new($false,"Local\AiReaStemsRuntime-$appId")
+    $owned=$false
+    try {
+    try{$owned=$gate.WaitOne(0)}catch [Threading.AbandonedMutexException]{$owned=$true}
+    if(-not $owned){throw 'Дождитесь завершения задания Ai ReaStems.'}
     $lockPath=Get-SetupSafePath $target 'setup-install.lock'
     Assert-SetupOrdinaryPath $lockPath
     try{$lock=[IO.File]::Open($lockPath,'OpenOrCreate','ReadWrite','None')}
@@ -117,6 +125,7 @@ function Install-AiReaStems([string]$ResourcePath,[string]$SourceRoot=$script:Se
         if($errors.Count){throw ($failure+[Environment]::NewLine+($errors -join [Environment]::NewLine)+[Environment]::NewLine+$backup)}
         throw $failure
     }finally{$lock.Dispose()}
+    }finally{if($owned){$gate.ReleaseMutex()};$gate.Dispose()}
     return [pscustomobject]@{Target=$target;Files=$data.Count;Changed=$touched.Count;ReaImGui=$imgui}
 }
 

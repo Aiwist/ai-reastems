@@ -1,9 +1,9 @@
--- @version 0.3.2
+-- @version 0.4.0
 -- @description Ai ReaStems
 -- @author Aiwist
 
 local r = reaper
-local name, version = 'Ai ReaStems', '0.3.2'
+local name, version = 'Ai ReaStems', '0.4.0'
 local section = 'AiwistStems'
 local directory = debug.getinfo(1, 'S').source:sub(2):match('^(.*)[/\\]')
 local parent_section = 'AiwistTranscriber2'
@@ -49,6 +49,8 @@ local selected_scale = tonumber(preference('ui_scale'))
 local selected_theme = preference('theme')
 local ui_settings = {
   language = language,
+  model_section_open = r.GetExtState(section, 'model_section_open') ~= '0',
+  outputs_section_open = r.GetExtState(section, 'outputs_section_open') ~= '0',
   scale = ({[0.75] = true, [1] = true, [1.25] = true, [1.5] = true})[selected_scale] and selected_scale or 1,
   theme = (selected_theme == 'cyan' or selected_theme == 'light') and selected_theme or 'dark',
 }

@@ -140,10 +140,43 @@ local function push_theme(c)
   return #colors, 9
 end
 
-local function section_label(c, label)
+local expanded = {}
+local function section_label(c, label, id)
+  local is_open
+  if id then
+    if expanded[id] == nil then expanded[id] = settings[id] ~= false end
+    is_open = expanded[id]
+  end
   local base_x = reaper.ImGui_GetCursorPosX(c)
   local inset = 7
   reaper.ImGui_SetCursorPosX(c, base_x + inset)
+
+  if is_open ~= nil then
+    local dl = reaper.ImGui_GetWindowDrawList(c)
+    local sx, sy = reaper.ImGui_GetCursorScreenPos(c)
+    local avail_w = reaper.ImGui_GetContentRegionAvail(c)
+    local row_h = ui_size(16)
+    local clicked = reaper.ImGui_InvisibleButton(c, "##section_" .. tostring(id or label), avail_w, row_h)
+    local hovered = reaper.ImGui_IsItemHovered(c)
+    if hovered then reaper.ImGui_SetMouseCursor(c, reaper.ImGui_MouseCursor_Hand()) end
+    local new_open = is_open
+    if clicked then new_open = not is_open end
+    local bar_w, bar_h = 12, 2
+    local bar_y = sy + math.floor((row_h - bar_h) * 0.5)
+    local bar_color = hovered and TK.accent or lerp_u32(TK.accent, TK.bg, 0.35)
+    reaper.ImGui_DrawList_AddRectFilled(dl, sx, bar_y, sx + bar_w, bar_y + bar_h, bar_color, 1)
+    if not new_open then
+      local bar_x = sx + math.floor((bar_w - bar_h) * 0.5)
+      reaper.ImGui_DrawList_AddRectFilled(dl, bar_x, bar_y - 5, bar_x + bar_h, bar_y + 7, bar_color, 1)
+    end
+    dl_text(dl, FONT.mono_med, 10, sx + bar_w + 8, sy + 2,
+      hovered and TK.text_muted or TK.text_faint, label)
+    reaper.ImGui_SetCursorPosX(c, base_x)
+    reaper.ImGui_Dummy(c, 1, 1)
+    expanded[id] = new_open
+    if clicked then save(id, new_open and "1" or "0") end
+    return new_open
+  end
 
   local pushed = push_font(c, FONT.mono_med, 10)
   reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Text(), TK.text_faint)
@@ -223,7 +256,7 @@ local function draw_hero(c)
   local sx, sy = reaper.ImGui_GetCursorScreenPos(c)
   local win_x = reaper.ImGui_GetWindowPos(c)
   local win_w = reaper.ImGui_GetWindowWidth(c)
-  local hero_h = 72
+  local hero_h = ui_size(72)
   reaper.ImGui_DrawList_AddRectFilledMultiColor(dl,
     win_x, sy, win_x + win_w, sy + hero_h,
     TK.accent_soft, TK.accent_soft, TK.bg, TK.bg)
@@ -231,13 +264,13 @@ local function draw_hero(c)
     win_x + win_w, sy + hero_h - 1, TK.border, 1)
 
   local pad_x = 20
-  local title_y = sy + 10
+  local title_y = sy + ui_size(10)
   local brand_w = calc_text(c, FONT.inter_light or FONT.inter_reg, 24, "Ai ")
   dl_text(dl, FONT.inter_light or FONT.inter_reg, 24, sx + pad_x, title_y,
     lerp_u32(TK.accent, 0x18264FFF, 0.25), "Ai ")
   dl_text(dl, FONT.inter_bold or FONT.inter_semi, 24, sx + pad_x + brand_w - 1,
     title_y, TK.accent, "ReaStems")
-  dl_text(dl, FONT.mono_med, 9, sx + pad_x, sy + 43, TK.text_muted,
+  dl_text(dl, FONT.mono_med, 9, sx + pad_x, sy + ui_size(43), TK.text_muted,
     ui_text("РАЗДЕЛЕНИЕ АУДИО", "STEM SEPARATION"))
 
   local icon_size = 14
@@ -247,7 +280,7 @@ local function draw_hero(c)
   local version_label = "v" .. version
   local version_font = FONT.mono_reg or FONT.inter_reg
   local version_w = calc_text(c, version_font, 9, version_label)
-  local tap_w, tap_h = math.max(iw + 10, version_w, 24), 24
+  local tap_w, tap_h = math.max(iw + 10, version_w, ui_size(24)), ui_size(24)
   local x1 = sx + win_w - 20 - tap_w
   local y1 = sy + math.floor((hero_h - tap_h) * 0.5)
   reaper.ImGui_SetCursorScreenPos(c, x1, y1)
@@ -331,6 +364,161 @@ local function draw_support(c, id)
   if module.report_message then muted_text(c, module.report_message, true) end
 end
 
+local draft, revision, release, build, log_text
+local function variant_label(variant)
+  if variant == "vulkan" then return "Vulkan" end
+  if variant == "cpu" then return "CPU" end
+  if variant and variant:match("^cuda") then return "CUDA " .. variant:sub(5) end
+  return "—"
+end
+
+local function build_label(item)
+  local size = item.bytes and string.format(" · %.1f MB", item.bytes / 1e6) or ""
+  return item.version .. " · " .. variant_label(item.variant) .. size
+end
+
+local function draw_device(c)
+  local engine, ready = module:engine()
+  muted_text(c, ui_text("Устройство вычисления (GPU/CPU)", "Accelerator device (GPU/CPU)"), false)
+  if not ready then
+    muted_text(c, module:busy() and ui_text("Проверка…", "Checking…") or
+      ui_text("Выберите сборку audio.cpp в настройках.", "Select an audio.cpp build in Settings."), true)
+    return
+  end
+  local cpu = module:device() == "cpu" or engine.variant == "cpu"
+  local selected = module:gpu()
+  local device = selected or module.devices[1]
+  local variant = cpu and "CPU" or variant_label(engine.variant)
+  local title = variant .. (not cpu and device and (" · " .. device.name) or "")
+  if not selected and module:device() == "auto" then title = ui_text("Авто", "Auto") .. " (" .. title .. ")" end
+  local pushed = push_font(c, FONT.mono_reg, 11)
+  reaper.ImGui_SetNextItemWidth(c, -1)
+  if reaper.ImGui_BeginCombo(c, "##gpu", title) then
+    local function choose(mode, gpu)
+      if module:device() == mode then action(function() module:select_gpu(gpu) end)
+      else
+        action(function()
+          module:request_engine("backend", {variant=mode})
+          module:select_gpu(gpu)
+        end)
+      end
+    end
+    local auto = ui_text("Авто", "Auto") .. " · " .. variant_label(engine.variant)
+    if reaper.ImGui_Selectable(c, auto, module:device() == "auto") then choose("auto") end
+    if engine.variant ~= "cpu" then
+      for _, gpu in ipairs(module.devices) do
+        local label = gpu.name .. " · " .. variant_label(engine.variant) .. "##gpu_" .. gpu.index
+        if reaper.ImGui_Selectable(c, label, not cpu and gpu == selected) then
+          choose(engine.variant == "vulkan" and "vulkan" or "cuda", gpu)
+        end
+      end
+    end
+    if reaper.ImGui_Selectable(c, ui_text("Только CPU", "CPU only"), module:device() == "cpu") then choose("cpu") end
+    reaper.ImGui_EndCombo(c)
+  end
+  pop_font(c, pushed)
+end
+
+local function draw_engine_settings(c)
+  if not reaper.ImGui_CollapsingHeader(c, ui_text("Движок разделения аудио · audio.cpp", "Stem separation engine · audio.cpp")) then return end
+  local engine, ready = module:engine()
+  if not draft or revision ~= module.engine_revision then
+    revision, draft, build, release, installed_engines = module.engine_revision, module:device(), nil, nil, nil
+  end
+  if ready then
+    reaper.ImGui_TextColored(c, TK.green, "audio.cpp " .. build_label(engine))
+    local gpu = module:gpu() or module.devices[1]
+    if module:device() == "cpu" then muted_text(c, "CPU", false)
+    elseif gpu then muted_text(c, gpu.name .. string.format(" · %.1f GB", gpu.bytes / 1e9), true) end
+  else
+    muted_text(c, ui_text("Нет проверенной сборки audio.cpp", "No verified audio.cpp build"), true)
+  end
+  if reaper.ImGui_IsItemHovered(c) then reaper.ImGui_SetTooltip(c, engine.root or engine.shared) end
+  local options = {
+    {"auto",ui_text("Авто · активная сборка", "Auto · active build")},
+    {"cuda","CUDA · NVIDIA"}, {"vulkan","Vulkan · AMD / Intel / NVIDIA"},
+    {"cpu",ui_text("CPU · процессор","CPU · processor")},
+  }
+  local function request(operation, options)
+    action(function() module:request_engine(operation, options or {variant=draft}) end)
+  end
+  local function button(ru, en)
+    return reaper.ImGui_Button(c, ui_text(ru, en), -1, ui_size(29))
+  end
+  reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required == true)
+  muted_text(c, ui_text("Вычисления", "Compute backend"), false)
+  local preview = options[1][2]
+  for _, opt in ipairs(options) do if opt[1] == draft then preview = opt[2] end end
+  reaper.ImGui_SetNextItemWidth(c, -1)
+  if reaper.ImGui_BeginCombo(c, "##audio_backend", preview) then
+    for _, opt in ipairs(options) do
+      if reaper.ImGui_Selectable(c, opt[2], draft == opt[1]) then
+        draft, release, module.engine_update, module.releases = opt[1], nil, nil, nil
+      end
+    end
+    reaper.ImGui_EndCombo(c)
+  end
+  if button("Применить выбор","Apply selection") then request("backend") end
+  if button("Проверить обновления","Check for updates") then request("check") end
+  local update = module:available_update()
+  local caption = update and ui_text("Установить ","Install ") .. build_label(update) or
+    ui_text("Установить / обновить audio.cpp", "Install / update audio.cpp")
+  if button(caption,caption) then request("install", {variant=draft,version=update and update.version}) end
+  if module.message and (not module.job or module.job.action=="engine") then
+    reaper.ImGui_TextColored(c, module.error and TK.red or TK.text_muted, ui_text("Состояние", "Status"))
+    muted_text(c, module.message, true)
+  end
+  if reaper.ImGui_TreeNode(c, ui_text("Версии audio.cpp", "audio.cpp versions")) then
+    if button("Получить список выпусков","Fetch stable releases") then release = nil; request("list") end
+    if module.releases and #module.releases > 0 then
+      release = release or module.releases[1]
+      reaper.ImGui_SetNextItemWidth(c, -1)
+      if reaper.ImGui_BeginCombo(c, "##release", build_label(release)) then
+        for _, item in ipairs(module.releases) do
+          if reaper.ImGui_Selectable(c, build_label(item), item == release) then release=item end
+        end
+        reaper.ImGui_EndCombo(c)
+      end
+      if button("Установить выбранный выпуск","Install selected release") then request("install",{variant=draft,version=release.version}) end
+    end
+    muted_text(c,ui_text("Установленные сборки", "Installed builds"),false)
+    installed_engines = installed_engines or module:installed_engines()
+    reaper.ImGui_SetNextItemWidth(c, -1)
+    if reaper.ImGui_BeginCombo(c,"##installed",build and build_label(build) or (ready and build_label(engine) or "—")) then
+      for _, item in ipairs(installed_engines) do
+        local active = item.directory == engine.directory
+        if reaper.ImGui_Selectable(c, build_label(item) .. (active and " · ✓" or ""), item==build or (not build and active)) then build=item end
+      end
+      reaper.ImGui_EndCombo(c)
+    end
+    reaper.ImGui_BeginDisabled(c,not build)
+    if button("Использовать выбранную сборку","Use selected build") then request("use",build) end
+    reaper.ImGui_EndDisabled(c)
+    if button("Обновить список сборок","Refresh installed builds") then installed_engines,build=nil,nil end
+    if engine.previous and button("Вернуть предыдущую сборку","Restore previous build") then request("rollback") end
+    if button("Проверить старые сборки","Preview cleanup") then request("cleanup-preview") end
+    if module.cleanup and #module.cleanup > 0 then
+      local names={}
+      for _, item in ipairs(module.cleanup) do
+        names[#names+1]=item.directory
+        muted_text(c, item.directory .. string.format(" · %.1f MB",item.bytes/1e6),true)
+      end
+      if button("Переместить перечисленные сборки в корзину","Recycle listed builds") then request("cleanup",{confirmed=names}) end
+      if button("Отмена","Cancel") then module.cleanup=nil end
+    end
+    reaper.ImGui_TreePop(c)
+  else
+    installed_engines,build=nil,nil
+  end
+  reaper.ImGui_EndDisabled(c)
+  if reaper.ImGui_TreeNode(c, ui_text("Журнал audio.cpp","audio.cpp log")) then
+    if button("Обновить журнал","Refresh log") or not log_text then log_text = module:engine_log() or "—" end
+    reaper.ImGui_TextWrapped(c, log_text)
+    reaper.ImGui_TreePop(c)
+  else log_text=nil end
+  return true
+end
+
 local function draw_model(c)
   local installed = {}
   local current = module.split_model
@@ -342,11 +530,13 @@ local function draw_model(c)
     end
   end
   module.split_model = selected or installed[1]
-  section_label(c, ui_text("МОДЕЛЬ РАЗДЕЛЕНИЯ", "SEPARATION MODEL"))
+  if not section_label(c, ui_text("МОДЕЛЬ РАЗДЕЛЕНИЯ", "SEPARATION MODEL"),"model_section_open") then return module.split_model end
   local visible = begin_card(c, "##model_card")
   if visible then
     if module.split_model then
       reaper.ImGui_BeginDisabled(c, module:busy())
+      muted_text(c, ui_text("Модель", "Model"), false)
+      local pushed = push_font(c, FONT.mono_reg, 11)
       reaper.ImGui_SetNextItemWidth(c, -1)
       if reaper.ImGui_BeginCombo(c, "##model", model_label(module.split_model)) then
         for _, id in ipairs(installed) do
@@ -359,19 +549,22 @@ local function draw_model(c)
         end
         reaper.ImGui_EndCombo(c)
       end
+      pop_font(c, pushed)
       reaper.ImGui_EndDisabled(c)
     else
       muted_text(c, ui_text("Установите модель в настройках.", "Install a model in Settings."), true)
     end
+    reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required == true)
+    draw_device(c)
+    reaper.ImGui_EndDisabled(c)
   end
   end_card(c, visible)
   return module.split_model
 end
 
 local function draw_outputs(c, model, marked)
-  section_label(c, ui_text("ДОРОЖКИ ДЛЯ ВСТАВКИ", "TRACKS TO IMPORT"))
+  if not section_label(c, ui_text("ДОРОЖКИ ДЛЯ ВСТАВКИ", "TRACKS TO IMPORT"), "outputs_section_open") then return end
   local visible = begin_card(c, "##outputs_card")
-  local count = 0
   if visible then
     reaper.ImGui_BeginDisabled(c, module:busy())
     if reaper.ImGui_BeginTable(c, "##outputs", 2) then
@@ -384,25 +577,25 @@ local function draw_outputs(c, model, marked)
           module.split_outputs[model] = marked
           module:save_settings()
         end
-        if marked[stem] ~= false then count = count + 1 end
       end
       reaper.ImGui_EndTable(c)
     end
     reaper.ImGui_EndDisabled(c)
   end
   end_card(c, visible)
-  return count
 end
 
 local function draw_actions(c, model, marked, count)
   local busy = module:busy()
   local blocked = busy or module.storage.restart_required == true
   local _, engine_ready = module:engine()
-  local visible = begin_card(c, "##actions_card")
-  if visible then
+  reaper.ImGui_Dummy(c, 1, 2)
+  reaper.ImGui_Indent(c, card_inset)
+  local width = math.max(1, reaper.ImGui_GetContentRegionAvail(c) - card_inset)
+  do
     if not engine_ready and not busy then
       reaper.ImGui_BeginDisabled(c, blocked)
-      if reaper.ImGui_Button(c, ui_text("Подключить audio.cpp", "Set up audio.cpp"), -1) then
+      if reaper.ImGui_Button(c, ui_text("Подключить audio.cpp", "Set up audio.cpp"), width) then
         action(function() module:request_engine("install") end)
       end
       reaper.ImGui_EndDisabled(c)
@@ -411,10 +604,20 @@ local function draw_actions(c, model, marked, count)
     reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Button(), TK.accent_ui)
     reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_ButtonHovered(), lerp_u32(TK.accent_ui, TK.accent, .2))
     reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_ButtonActive(), lerp_u32(TK.accent_ui, TK.accent, .3))
-    local start = reaper.ImGui_Button(c, ui_text("Разделить на стемы", "Separate stems"), -1, ui_size(36))
-    reaper.ImGui_PopStyleColor(c, 3)
+    reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Text(), TK.accent_text)
+    reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_FrameRounding(), 8)
+    local font = push_font(c, FONT.inter_semi, 12)
+    local start = reaper.ImGui_Button(c, ui_text("РАЗДЕЛИТЬ НА СТЕМЫ", "SEPARATE STEMS") .. "##separate", width, ui_size(38))
+    pop_font(c, font)
+    reaper.ImGui_PopStyleVar(c)
+    reaper.ImGui_PopStyleColor(c, 4)
     reaper.ImGui_EndDisabled(c)
     if start and model then action(function() module:separate(model, marked) end) end
+  end
+  reaper.ImGui_Unindent(c, card_inset)
+  if not (module:busy() or module.message or module.error or module.warning or module.storage.restart_required) then return end
+  local visible = begin_card(c, "##status_card")
+  if visible then
     if module:busy() then
       local progress = math.max(0, math.min(1, module.progress or 0))
       reaper.ImGui_ProgressBar(c, progress, -1, 0, string.format("%d%%", math.floor(progress * 100)))
@@ -438,7 +641,7 @@ local function draw_actions(c, model, marked, count)
 end
 
 local function draw_settings_models(c)
-  reaper.ImGui_Text(c, ui_text("Модели", "Models"))
+  mono_text(c, TK.text_faint, ui_text("МОДЕЛИ", "MODELS"))
   local flags = reaper.ImGui_TableFlags_Borders() | reaper.ImGui_TableFlags_RowBg() |
     reaper.ImGui_TableFlags_ScrollY()
   if not reaper.ImGui_BeginTable(c, "##models", 4, flags, 0, ui_size(288)) then return end
@@ -499,73 +702,6 @@ local function draw_settings_models(c)
   reaper.ImGui_EndTable(c)
 end
 
-local function draw_engine_settings(c)
-  if not reaper.ImGui_CollapsingHeader(c, ui_text("Движок разделения аудио", "Stem separation engine")) then return end
-  local engine, ready = module:engine()
-  reaper.ImGui_Text(c, ready and ("audio.cpp · " .. engine.version .. " · " .. engine.variant) or
-    ui_text("audio.cpp не подключён.", "audio.cpp is not connected."))
-  reaper.ImGui_TextWrapped(c, ready and engine.root or engine.shared)
-  reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required == true)
-  muted_text(c, ui_text("Установленные сборки", "Installed builds"), false)
-  reaper.ImGui_SetNextItemWidth(c, ui_size(230))
-  local current = ready and (engine.version .. " · " .. engine.variant) or ui_text("Выбрать", "Select")
-  if reaper.ImGui_BeginCombo(c, "##installed_runtime", current) then
-    if not installed_engines then installed_engines = module:installed_engines() end
-    for _, build in ipairs(installed_engines) do
-      local selected = ready and engine.directory == build.directory
-      if reaper.ImGui_Selectable(c, build.version .. " · " .. build.variant, selected) and not selected then
-        action(function() module:request_engine("use", build) end)
-      end
-    end
-    if #installed_engines == 0 then
-      muted_text(c, ui_text("Нет совместимых сборок", "No compatible builds"), false)
-    end
-    reaper.ImGui_EndCombo(c)
-  else
-    installed_engines = nil
-  end
-  local variants = {
-    {"auto", ui_text("Авто", "Auto")}, {"cuda13.3", "CUDA 13.3"}, {"cuda12.4", "CUDA 12.4"},
-    {"vulkan", "Vulkan"}, {"cpu", "CPU"},
-  }
-  local variant = module:runtime_variant()
-  local variant_label = variants[1][2]
-  for _, item in ipairs(variants) do if item[1] == variant then variant_label = item[2] end end
-  muted_text(c, ui_text("Сборка для обновления", "Build for updates"), false)
-  reaper.ImGui_SetNextItemWidth(c, ui_size(230))
-  if reaper.ImGui_BeginCombo(c, "##runtime_variant", variant_label) then
-    for _, item in ipairs(variants) do
-      if reaper.ImGui_Selectable(c, item[2], item[1] == variant) then module:set_runtime_variant(item[1]) end
-    end
-    reaper.ImGui_EndCombo(c)
-  end
-  if not ready and reaper.ImGui_Button(c, ui_text("Подключить audio.cpp", "Set up audio.cpp")) then
-    action(function() module:request_engine("install") end)
-  end
-  if reaper.ImGui_Button(c, ui_text("Проверить обновления", "Check for updates")) then
-    action(function() module:request_engine("check") end)
-  end
-  if engine.previous and reaper.ImGui_Button(c, ui_text("Вернуть предыдущую сборку", "Restore previous build")) then
-    action(function() module:request_engine("rollback") end)
-  end
-  local update = module:available_update()
-  if update then
-    if reaper.ImGui_Button(c, ui_text("Обновить до ", "Update to ") .. update.version .. " · " .. update.variant) then
-      action(function() module:request_engine("install", update) end)
-    end
-  end
-  local device = module:device()
-  reaper.ImGui_Text(c, ui_text("Устройство вычисления", "Compute device"))
-  reaper.ImGui_SetNextItemWidth(c, ui_size(230))
-  local auto = ui_text("Авто", "Auto")
-  if reaper.ImGui_BeginCombo(c, "##device", device == "cpu" and "CPU" or auto) then
-    if reaper.ImGui_Selectable(c, auto, device == "auto") then save("device", "auto") end
-    if reaper.ImGui_Selectable(c, "CPU", device == "cpu") then save("device", "cpu") end
-    reaper.ImGui_EndCombo(c)
-  end
-  reaper.ImGui_EndDisabled(c)
-end
-
 local function draw_folder_path(c, id, current, blocked, apply)
   local path = folder_drafts[id] or current
   reaper.ImGui_SetNextItemWidth(c, -1)
@@ -624,15 +760,26 @@ local function draw_storage_settings(c)
 end
 
 local function draw_settings(c)
-  reaper.ImGui_SetNextWindowPos(c, settings_anchor_x, settings_anchor_y,
+  reaper.ImGui_SetNextWindowPos(c, settings_anchor_x, settings_anchor_y + 6,
     reaper.ImGui_Cond_Appearing(), 1, 0)
-  reaper.ImGui_SetNextWindowSizeConstraints(c, ui_size(465), 0, ui_size(650), ui_size(650))
-  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowPadding(), 14, 10)
+  local _, vh = reaper.ImGui_Viewport_GetWorkSize(reaper.ImGui_GetMainViewport(c))
+  reaper.ImGui_SetNextWindowSize(c, ui_size(570), 0, reaper.ImGui_Cond_Appearing())
+  reaper.ImGui_SetNextWindowSizeConstraints(c, ui_size(480), 200, ui_size(740), math.max(200, vh - 50))
+  reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_PopupBg(), TK.bg_elev)
+  reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Border(), TK.border_str)
+  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowPadding(), 14, 12)
+  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowRounding(), 7)
+  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowBorderSize(), 1)
   if reaper.ImGui_BeginPopup(c, "settings_popup") then
+    local pushed = push_font(c, FONT.inter_semi, 14)
+    reaper.ImGui_TextColored(c, TK.text, ui_text("Настройки", "Settings"))
+    pop_font(c, pushed)
+    muted_text(c, ui_text("Модели, компоненты и внешний вид", "Models, components and appearance"), false)
+    reaper.ImGui_Dummy(c, 1, 5)
     draw_settings_models(c)
-    draw_engine_settings(c)
+    local engine_open = draw_engine_settings(c)
     draw_storage_settings(c)
-    if module.message then muted_text(c, module.message, true) end
+    if module.message and not (engine_open and (not module.job or module.job.action=="engine")) then muted_text(c, module.message, true) end
     draw_support(c, "settings")
     if module:busy() and module.job and module.job.action ~= "separate" then
       reaper.ImGui_ProgressBar(c, module.progress or 0, -1, 0)
@@ -654,7 +801,20 @@ local function draw_settings(c)
     for _, selection in ipairs(selections) do
       local key, saved, label, options = table.unpack(selection)
       muted_text(c, label, false)
-      reaper.ImGui_SetNextItemWidth(c, ui_size(230))
+      if key ~= "theme" then
+        local w = (reaper.ImGui_GetContentRegionAvail(c) - 7 * (#options-1)) / #options
+        for i, opt in ipairs(options) do
+          if i > 1 then reaper.ImGui_SameLine(c) end
+          local active = settings[key] == opt[1]
+          if active then reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Button(), TK.accent_ui) end
+          if reaper.ImGui_Button(c, opt[2] .. "##" .. key .. i, w, ui_size(27)) then
+            settings[key] = opt[1]
+            save(saved, opt[1])
+          end
+          if active then reaper.ImGui_PopStyleColor(c) end
+        end
+      else
+      reaper.ImGui_SetNextItemWidth(c, -1)
       local title = options[1][2]
       for _, option in ipairs(options) do if option[1] == settings[key] then title = option[2] end end
       if reaper.ImGui_BeginCombo(c, "##" .. key, title) then
@@ -666,10 +826,12 @@ local function draw_settings(c)
         end
         reaper.ImGui_EndCombo(c)
       end
+      end
     end
     reaper.ImGui_EndPopup(c)
   end
-  reaper.ImGui_PopStyleVar(c)
+  reaper.ImGui_PopStyleVar(c, 3)
+  reaper.ImGui_PopStyleColor(c, 2)
 end
 
 local function attach_fonts(ctx)
@@ -696,7 +858,7 @@ local function draw(c)
   local vw, vh = reaper.ImGui_Viewport_GetWorkSize(viewport)
   local first_use = reaper.ImGui_Cond_FirstUseEver()
   reaper.ImGui_SetNextWindowPos(c, vx + vw / 2, vy + vh / 2, first_use, .5, .5)
-  reaper.ImGui_SetNextWindowSize(c, ui_size(540), ui_size(450), first_use)
+  reaper.ImGui_SetNextWindowSize(c, ui_size(570), ui_size(545), first_use)
   reaper.ImGui_SetNextWindowSizeConstraints(c, ui_size(440), 255, math.max(vw, ui_size(440)), math.max(vh, 255))
   local visible, open = reaper.ImGui_Begin(c, name, true, reaper.ImGui_WindowFlags_NoNavInputs())
   if visible then
@@ -709,7 +871,13 @@ local function draw(c)
       local model = draw_model(c)
       local marked = type(module.split_outputs[model]) == "table" and module.split_outputs[model] or {}
       reaper.ImGui_Dummy(c, 1, 5)
-      local count = model and draw_outputs(c, model, marked) or 0
+      local count = 0
+      if model then
+        draw_outputs(c, model, marked)
+        for _,stem in ipairs(module:stem_names(model)) do
+          if marked[stem] ~= false then count = count + 1 end
+        end
+      end
       draw_actions(c, model, marked, count)
       reaper.ImGui_EndChild(c)
     end

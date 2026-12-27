@@ -22,6 +22,15 @@ $env:AIT2_JOB_ID=$id
 $env:AIT2_JOB_DIR=$work
 function Complete-AiReaStems($Value){
     $Value.job_id=$id
+    if($config.action -eq 'engine' -and $Mode -eq 'Run'){
+        try {
+            $logPath=Join-Path $root 'audio_cpp.log'
+            Assert-AitOrdinaryPath $logPath
+            $line=('{0:u}  {1}  {2}  {3}' -f [datetime]::UtcNow,$config.operation,$config.variant,$Value.message)
+            $history=if([IO.File]::Exists($logPath)){@(Get-Content -LiteralPath $logPath -Encoding UTF8 -Tail 99)}
+            Write-AudioCppAtomic $logPath ((@($history)+$line) -join [Environment]::NewLine)
+        }catch{Write-Verbose $_.Exception.Message}
+    }
     Write-AitJson $result $Value
 }
 function Get-ModelEntry([string]$Model,$Catalog){
@@ -91,7 +100,7 @@ function Copy-StemsModel([string]$Model,[string]$Destination){
     }finally{$source.Dispose()}
 }
 function Invoke-Separation($Config,$Entry){
-    if($Config.duration -le 0 -or $Config.duration -gt 1500 -or $Config.device -cnotin @('auto','cpu')){throw 'Неверные параметры фрагмента.'}
+    if($Config.duration -le 0 -or $Config.duration -gt 1500 -or $Config.device -cnotin @('auto','cpu','cuda','vulkan')){throw 'Неверные параметры фрагмента.'}
     $model=[IO.Path]::GetFullPath([string]$Config.weights)
     Assert-AitOrdinaryPath $model
     Write-AitEvent 'checking' 'Проверка модели и движка…'
@@ -102,11 +111,20 @@ function Invoke-Separation($Config,$Entry){
     $runtime=Get-ReaStemsRuntime (Get-ReaStemsSharedRoot $app $root) (Read-ReaStemsRuntimeName $app)
     if(-not $runtime){throw 'Установите или подключите audio.cpp в настройках Ai ReaStems.'}
     $backend=if($Config.device -ceq 'cpu'){'cpu'}else{$runtime.backend}
+    if($Config.device -notin @('auto',$backend)){throw 'Сборка audio.cpp изменилась. Выберите способ вычислений заново.'}
+    if($Config.directory -and $Config.directory -cne $runtime.name){throw 'Активная сборка изменилась во время подготовки аудио. Повторите разделение.'}
+    if(-not (Test-ReaStemsRuntime $runtime $catalog)){throw 'Сборка audio.cpp не прошла проверку. Выберите рабочую версию в настройках.'}
+    $deviceArgs=@()
+    if($backend -ne 'cpu' -and $null -ne $Config.gpu){
+        $gpu=@($runtime.devices | Where-Object { $_.index -eq $Config.gpu -and $_.pci -eq $Config.pci })
+        if($gpu.Count -ne 1){throw 'Видеокарта недоступна. Обновите список устройств в настройках.'}
+        $deviceArgs=@('--device',[string]$gpu[0].index)
+    }
     $input=Join-Path $work 'input.wav'
     Assert-AitOrdinaryPath $input
     $inputHash=(Get-FileHash -LiteralPath $input).Hash
     $cliHash=(Get-FileHash -LiteralPath $runtime.cli -Algorithm SHA256).Hash
-    $key='audio.cpp-sep-v1-'+$Entry.family+'-'+$inputHash+'-'+$Entry.sha256+'-'+$runtime.name+'-'+$cliHash+'-'+$backend
+    $key='audio.cpp-sep-v1-'+$Entry.family+'-'+$inputHash+'-'+$Entry.sha256+'-'+$runtime.name+'-'+$cliHash+'-'+$backend+'-'+$Config.device+'-'+$Config.gpu+'-'+$Config.pci
     $cache=Join-Path $root 'stems_cache'
     Assert-AitOrdinaryPath $cache
     [void][IO.Directory]::CreateDirectory($cache)
@@ -147,8 +165,8 @@ function Invoke-Separation($Config,$Entry){
             $engineArguments=@('--task','sep','--family',$Entry.family,'--model',$modelArgument,
                 '--audio','input.wav','--out-dir','stems','--out-format','float32','--log')
             Write-AitEvent 'separating' ('Разделение через '+$Entry.label+'…')
-            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)) $log -Label ($Entry.label+' · '+$backend.ToUpperInvariant()) -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
-            if($code -ne 0 -and $backend -ne 'cpu' -and
+            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)+$deviceArgs) $log -Label ($Entry.label+' · '+$backend.ToUpperInvariant()) -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+            if($code -ne 0 -and $Config.device -eq 'auto' -and $backend -ne 'cpu' -and
                 (Read-AitLogTail $log) -match '(?i)ErrorOutOfDeviceMemory|CUDA error[^\r\n]*out of memory|GGML_STATUS_ALLOC_FAILED'){
                 Assert-AitNotCancelled
                 $failed=Join-Path $work 'stems-gpu-incomplete'
@@ -165,6 +183,9 @@ function Invoke-Separation($Config,$Entry){
             }
         }finally{
             if($localModel){[IO.File]::Delete($localModel)}
+        }
+        if($code -ne 0 -and $actualBackend -ne 'cpu' -and (Read-AitLogTail $log) -match '(?i)ErrorOutOfDeviceMemory|out of memory|GGML_STATUS_ALLOC_FAILED'){
+            throw 'Недостаточно видеопамяти. Выберите меньшую модель или переключитесь на CPU.'
         }
         if($code -ne 0){throw ('audio.cpp завершился с кодом '+$code+'. '+(Read-AitLogTail $log))}
         $sizes=@{}
@@ -199,6 +220,7 @@ try{
     catch [IO.IOException]{return}
     if([IO.File]::Exists($result)){return}
     if([IO.File]::Exists($ownerPath)){throw 'Этот запуск Ai ReaStems уже выполнялся.'}
+    $runtimeLock=Enter-ReaStemsRuntimeJob $app
     # Installer-managed copies have a persistent lock file. ReaPack can be read-only.
     $setupPath=Join-Path $app 'setup-install.lock'
     if([IO.File]::Exists($setupPath)){
@@ -211,7 +233,6 @@ try{
     if($config.schema -ne 1 -or $config.id -cne $id){throw 'Неверное задание Ai ReaStems.'}
     Test-AitPayload $app
     $catalog=Read-AitJson (Join-Path $app 'models_catalog.json')
-    if($config.action -cin @('engine','separate')){$runtimeLock=Enter-ReaStemsRuntimeJob $app}
     if($config.action -ceq 'engine'){
         Complete-AiReaStems (Invoke-ReaStemsEngine $config $app $root $catalog)
         return

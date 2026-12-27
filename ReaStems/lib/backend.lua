@@ -90,15 +90,27 @@ return function(r, directory, section)
   self.split_outputs = type(prefs.outputs) == 'table' and prefs.outputs or {}
 
   function self:save_settings()
-    r.SetExtState(section, 'separation', J.encode({
-      model = self.split_model, outputs = self.split_outputs,
-    }), true)
+    prefs.model, prefs.outputs = self.split_model, self.split_outputs
+    r.SetExtState(section, 'separation', J.encode(prefs), true)
   end
   function self:busy()
     return self.phase ~= 'idle'
   end
-  function self:device()
-    return r.GetExtState(section, 'device') == 'cpu' and 'cpu' or 'auto'
+  local mode = Runtime.backend(directory) or (r.GetExtState(section, 'device') == 'cpu' and 'cpu' or 'auto')
+  self.devices = {}
+  function self:device() return mode end
+  function self:gpu()
+    if mode == 'cpu' then return end
+    local saved = r.GetExtState(section, 'gpu_' .. (self:engine().variant or ''))
+    for _, gpu in ipairs(self.devices) do
+      if saved == gpu.pci .. '/' .. gpu.name then return gpu end
+    end
+  end
+  function self:select_gpu(gpu)
+    r.SetExtState(section, 'gpu_' .. self:engine().variant, gpu and (gpu.pci .. '/' .. gpu.name) or '', true)
+  end
+  function self:engine_log()
+    return J.read(root .. '/audio_cpp.log')
   end
   function self:engine()
     local now = r.time_precise()
@@ -106,22 +118,13 @@ return function(r, directory, section)
       engine, engine_ready = Runtime.get(r, directory, storage.local_data)
       last_engine_scan = now
     end
-    return engine, engine_ready
+    return engine, engine_ready and self.checked_directory == engine.directory
   end
   function self:available_update()
     return self.engine_update
   end
   function self:installed_engines()
     return Runtime.installed(r, self:engine().shared)
-  end
-  function self:runtime_variant()
-    local variant = r.GetExtState(section, 'runtime_variant')
-    return Runtime.variants[variant] and variant or 'auto'
-  end
-  function self:set_runtime_variant(variant)
-    assert(Runtime.variants[variant], 'Неизвестная сборка audio.cpp.')
-    r.SetExtState(section, 'runtime_variant', variant, true)
-    self.engine_update = nil
   end
   function self:refresh_selection()
     local project = r.EnumProjects(-1, '')
@@ -161,7 +164,7 @@ return function(r, directory, section)
     local id = r.genGuid():gsub('[^%x]', '')
     local work = root .. '/stems_jobs/' .. id
     r.RecursiveCreateDirectory(work, 0)
-    self.job = {id = id, work = work, action = config.action, model = config.model, started = r.time_precise()}
+    self.job = {id = id, work = work, action = config.action, operation = config.operation, model = config.model, started = r.time_precise()}
     self.error, self.warning, self.cancel_requested, self.progress = nil, nil, false, 0
     config.schema, config.id = 1, id
     assert(J.save_json(work .. '/config.json', config), 'Не удалось подготовить задание Ai ReaStems.')
@@ -177,10 +180,12 @@ return function(r, directory, section)
     start_component({action = 'install', model = id, folder = storage.model_folder})
   end
   function self:request_engine(operation, update)
-    self.engine_update = nil
+    self.engine_update, self.cleanup = nil, nil
+    if operation ~= 'list' then self.releases = nil end
     start_component({action = 'engine', operation = operation, directory = update and update.directory,
       runtime_version = update and update.version,
-      variant = update and update.variant or self:runtime_variant()})
+      confirmed = update and update.confirmed,
+      variant = update and update.variant or mode})
   end
 
   local function release_input()
@@ -197,9 +202,11 @@ return function(r, directory, section)
     assert(next(choices), 'Выберите хотя бы один стем.')
     refresh_models(true)
     local weights = assert(self:stem_registration(id), 'Сначала установите выбранную модель.')
-    local _, ready = self:engine()
+    local runtime, ready = self:engine()
     assert(ready, 'Установите или подключите audio.cpp в настройках.')
-    new_job({action = 'separate', model = id, weights = weights, device = self:device(), duration = binding.source.duration})
+    local gpu = self:gpu()
+    new_job({action = 'separate', model = id, weights = weights, device = mode,
+      directory = runtime.directory, gpu = gpu and gpu.index, pci = gpu and gpu.pci, duration = binding.source.duration})
     self.job.weights = weights
 
     self.choices = choices
@@ -274,7 +281,7 @@ return function(r, directory, section)
     self.phase, self.progress = 'importing', .94
     self.message = result.cached and 'Стемы взяты из кэша. Сохранение WAV…' or 'Сохранение WAV…'
     self.importer = coroutine.create(function()
-      local files = {}
+      local files, seen = {}, {}
       local function checkpoint()
         coroutine.yield()
         assert(not self.cancel_requested, 'Операция отменена.')
@@ -284,6 +291,8 @@ return function(r, directory, section)
           -- The worker returns names from the pinned catalogue; do not let
           -- an inconsistent on-disk result resolve to another file.
           local stem_id = assert(stem.name:match('^[a-z_]+$'))
+          assert(not seen[stem_id], 'Повторяющийся стем в ответе движка.')
+          seen[stem_id] = true
           local wav = stem.wav:gsub('\\', '/')
           local prefix = root:gsub('\\', '/') .. '/stems_jobs/'
           local path_key = wav:sub(#prefix + 1)
@@ -299,11 +308,13 @@ return function(r, directory, section)
         end
       end
       guard()
-      assert(#files > 0, 'Движок не вернул выбранные стемы.')
+      local expected = 0
+      for _ in pairs(self.choices) do expected = expected + 1 end
+      assert(#files == expected and expected > 0, 'Движок не вернул все выбранные стемы.')
       Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files)
       self.pending_wavs = nil
       self.progress, self.message = 1, 'Создано аудиодорожек: ' .. #files ..
-        (result.cpu_fallback and ' · вычислено на CPU' or '')
+        (result.cached and ' · кэш' or '') .. ' · ' .. (result.backend or ''):upper()
     end)
   end
 
@@ -322,7 +333,7 @@ return function(r, directory, section)
     local engine = self:engine()
     return {
       app = 'Ai ReaStems', version = manifest.version, reaper = r.GetAppVersion(), os = r.GetOS(),
-      engine = engine.version and ('audio.cpp ' .. engine.version), storage_mode = storage.mode, phase = phase,
+      engine = engine.version and ('audio.cpp ' .. engine.version), variant = engine.variant, backend = mode, storage_mode = storage.mode, phase = phase,
       model = job and job.model or self.split_model, action = job and job.action,
       job_id = job and job.id, error = tostring(problem or ''),
     }
@@ -365,15 +376,19 @@ return function(r, directory, section)
     local work = root .. '/stems_jobs/' .. pending
     local cfg = J.load_json(work .. '/config.json', {})
     if cfg.id == pending and (cfg.action == 'engine' or cfg.action == 'install') then
-      self.job = {id = pending, work = work, action = cfg.action, model = cfg.model, started = r.time_precise()}
+      self.job = {id = pending, work = work, action = cfg.action, operation = cfg.operation, model = cfg.model, started = r.time_precise()}
       self.phase = 'running'
     else
       r.DeleteExtState(section, 'component_job', true)
     end
   end
   function self:tick()
-    if self.phase == 'idle' then self:refresh_selection(); return end
     local worked, problem = xpcall(function()
+      if self.phase == 'idle' then
+        if self.attach_pending then self:attach_shared_engine() end
+        self:refresh_selection()
+        return
+      end
       if self.phase == 'exporting' then export_chunk(); return end
       if self.phase == 'importing' then
         local deadline = r.time_precise() + .008
@@ -401,14 +416,25 @@ return function(r, directory, section)
           self.message = self.error:match('^[^\r\n]*')
           return
         end
-        if result.ok and job.action == 'separate' and not self.cancel_requested then
+        if result.ok and job.action == 'separate' and self.cancel_requested then
+          self.phase, self.job, self.message = 'idle', nil, 'Операция отменена.'
+          return
+        end
+        if result.ok and job.action == 'separate' then
           begin_import(result)
         else
           self.phase, self.job = 'idle', nil
           self.progress, self.message = 1, result.message or 'Операция отменена.'
           if job.action == 'engine' then
             last_engine_scan = -math.huge
-            self.engine_update = type(result.latest) == 'table' and result.latest or nil
+            self.engine_update = result.latest
+            self.releases, self.cleanup = result.releases, result.cleanup
+            if result.ok and result.directory then
+              self.checked_directory, self.devices = result.directory, result.devices or {}
+              mode = result.backend or 'auto'
+              self.engine_revision = (self.engine_revision or 0) + 1
+              if job.operation == 'attach' then self.message = nil end
+            end
           elseif job.action == 'install' and result.ok then
             self.repair_models[job.model] = nil
           end
@@ -435,19 +461,10 @@ return function(r, directory, section)
   end
   self:refresh_selection()
   function self:attach_shared_engine()
-    local runtime, ready = self:engine()
-    if self:busy() then return end
-    local registry = J.load_json(runtime.shared .. '/consumers.json', {})
-    if ready then
-      local component = directory:gsub('/', '\\'):lower()
-      local entries = type(registry) == 'table' and registry.consumers
-      for _, entry in ipairs(type(entries) == 'table' and entries or {}) do
-        if type(entry) == 'table' and entry.active == runtime.directory and type(entry.component_root) == 'string'
-            and entry.component_root:gsub('/', '\\'):lower() == component then return end
-      end
-    elseif not r.file_exists(runtime.shared .. '/consumers.json') and #self:installed_engines() == 0 then
-      return
-    end
+    self.attach_pending = self:busy()
+    if self.attach_pending then return end
+    local runtime = self:engine()
+    if not runtime.directory and #self:installed_engines() == 0 then return end
     self:request_engine('attach')
   end
   return {module = self, models = catalog, audio = Audio, fonts = self.fonts}

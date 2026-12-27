@@ -66,6 +66,7 @@ local ok, failure = xpcall(function()
   end
   assert(#backend.models.order == 7, 'Неполный каталог моделей audio.cpp.')
   assert(#backend.module:stem_names('deformer_s') == 12, 'Неверное число выходов DeFormer.')
+  backend.module.checked_directory = backend.module:engine().directory
   local engine, ready = backend.module:engine()
   assert(ready, 'Общая сборка audio.cpp недоступна.')
   local api = setmetatable({
@@ -116,7 +117,7 @@ local ok, failure = xpcall(function()
       return false, value
     end,
     ImGui_Button = function(ctx, label, ...)
-      if label == 'Разделить на стемы' then
+      if label == 'РАЗДЕЛИТЬ НА СТЕМЫ##separate' then
         local model = backend.module.split_model or 'none'
         drawn[model] = (drawn[model] or 0) + 1
         if frames == 6 then assert(disabled_stack[#disabled_stack], 'Разделение доступно без модели.') end

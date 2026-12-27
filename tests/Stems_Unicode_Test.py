@@ -15,7 +15,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_job(worker, base, model, model_id, audio):
+def run_job(worker, base, model, model_id, audio, backend):
     state = base / "\u0414\u0430\u043d\u043d\u044b\u0435"
     job_id = uuid.uuid4().hex
     job = state / "stems_jobs" / job_id
@@ -26,7 +26,7 @@ def run_job(worker, base, model, model_id, audio):
     }), encoding="utf-8")
     (job / "config.json").write_text(json.dumps({
         "schema": 1, "id": job_id, "action": "separate", "model": model_id,
-        "duration": 1, "weights": str(model), "device": "auto",
+        "duration": 1, "weights": str(model), "device": backend,
     }), encoding="utf-8")
     shutil.copyfile(audio, job / "input.wav")
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -41,6 +41,8 @@ def run_job(worker, base, model, model_id, audio):
     if not result["ok"]:
         raise RuntimeError(result["message"])
     assert not list(job.glob("model-*.gguf")), "Temporary GGUF remained after separation"
+    if backend != "auto":
+        assert result["backend"] == backend and not result["cpu_fallback"]
     return result, state
 
 
@@ -56,6 +58,7 @@ def validate(result, state, expected_stems, cached):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--backend", choices=("auto", "cuda", "vulkan", "cpu"), default="auto")
     parser.add_argument("--model-id", default="deformer_s")
     parser.add_argument("--runtime", type=Path, required=True,
                         help="Official audio.cpp runtime directory under its shared versions folder")
@@ -91,9 +94,9 @@ def main():
         weights.parent.mkdir(parents=True)
         shutil.copyfile(source, weights)
         # The model and WAV share the Unicode profile, with an ASCII model suffix.
-        result, state = run_job(worker, profile, weights, args.model_id, audio)
+        result, state = run_job(worker, profile, weights, args.model_id, audio, args.backend)
         validate(result, state, expected_stems, cached=False)
-        cached, state = run_job(worker, profile, weights, args.model_id, audio)
+        cached, state = run_job(worker, profile, weights, args.model_id, audio, args.backend)
         validate(cached, state, expected_stems, cached=True)
         print(f"Shared Unicode profile: {len(expected_stems)} stems and cache reuse", flush=True)
 
@@ -104,7 +107,7 @@ def main():
         weights.rename(separate)
         separate.chmod(stat.S_IREAD)
         try:
-            result, state = run_job(worker, profile / "alias", separate, args.model_id, audio)
+            result, state = run_job(worker, profile / "alias", separate, args.model_id, audio, args.backend)
             validate(result, state, expected_stems, cached=False)
             assert separate.exists() and not separate.stat().st_mode & stat.S_IWRITE
         finally:

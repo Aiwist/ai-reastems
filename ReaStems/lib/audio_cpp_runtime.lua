@@ -35,8 +35,20 @@ function M.installed(r, shared)
     end
     index = index + 1
   end
-  table.sort(versions, function(a, b) return a.directory > b.directory end)
+  table.sort(versions, function(a, b)
+    local ax, ay, az = a.version:match('^(%d+)%.(%d+)%.(%d+)')
+    local bx, by, bz = b.version:match('^(%d+)%.(%d+)%.(%d+)')
+    if ax ~= bx then return tonumber(ax) > tonumber(bx) end
+    if ay ~= by then return tonumber(ay) > tonumber(by) end
+    if az ~= bz then return tonumber(az) > tonumber(bz) end
+    return a.directory > b.directory
+  end)
   return versions
+end
+
+function M.backend(directory)
+  local mode = read(directory .. '/runtime/backend.txt')
+  if mode == 'auto' or mode == 'cpu' or mode == 'cuda' or mode == 'vulkan' then return mode end
 end
 
 function M.store(directory, local_data)

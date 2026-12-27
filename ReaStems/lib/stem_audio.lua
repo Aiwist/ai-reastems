@@ -117,13 +117,21 @@ function M.insert_stems(r,project,track,source,files)
     r.Undo_BeginBlock2(project);began=true
     local index=math.floor(r.GetMediaTrackInfo_Value(track,'IP_TRACKNUMBER'))
     for i,file in ipairs(files)do
-      r.InsertTrackAtIndex(index+i-1,true);local target=assert(r.GetTrack(project,index+i-1));created[#created+1]=target
+      local before=r.CountTracks(project)
+      r.InsertTrackAtIndex(index+i-1,true)
+      assert(r.CountTracks(project)==before+1,'REAPER не создал дорожку стема.')
+      local target=assert(r.GetTrack(project,index+i-1))
+      created[#created+1]=target
       local title=file.name
       r.GetSetMediaTrackInfo_String(target,'P_NAME',title,true)
       local item=assert(r.AddMediaItemToTrack(target));r.SetMediaItemInfo_Value(item,'D_POSITION',source.position);r.SetMediaItemInfo_Value(item,'D_LENGTH',source.duration)
       r.SetMediaItemInfo_Value(item,'D_FADEINLEN',0);r.SetMediaItemInfo_Value(item,'D_FADEOUTLEN',0)
       local take=assert(r.AddTakeToMediaItem(item));local pcm=assert(r.PCM_Source_CreateFromFile(file.path),'Не удалось открыть сохранённый стем.')
-      r.SetMediaItemTake_Source(take,pcm);r.GetSetMediaItemTakeInfo_String(take,'P_NAME',title,true)
+      if not r.SetMediaItemTake_Source(take,pcm) then
+        r.PCM_Source_Destroy(pcm)
+        error('Не удалось привязать WAV к дорожке стема.')
+      end
+      r.GetSetMediaItemTakeInfo_String(take,'P_NAME',title,true)
       r.UpdateItemInProject(item)
     end
   end,debug.traceback)

@@ -48,11 +48,31 @@ function Enter-ReaStemsRuntimeJob([string]$App) {
 function Test-ReaStemsRuntime($Runtime, $Catalog) {
     if (-not $Runtime) { return $false }
     $pulse = { Assert-AitNotCancelled }
+    $folder = Split-Path -Parent $Runtime.cli
+    $patterns = @('ggml.dll','ggml-base.dll','ggml-cpu*.dll')
+    if ($Runtime.backend -eq 'cuda') {
+        $patterns += 'ggml-cuda.dll','cudart64_*.dll','cublas64_*.dll','cublasLt64_*.dll','cufft64_*.dll'
+    } elseif ($Runtime.backend -eq 'vulkan') { $patterns += 'ggml-vulkan.dll' }
+    foreach ($pattern in $patterns) {
+        if (-not (Get-ChildItem -LiteralPath $folder -Filter $pattern -File)) { return $false }
+    }
+    $help = Invoke-YueCliProbe $Runtime.cli '--help' $pulse
+    if ($help.code -ne 0) { return $false }
+    foreach ($option in @('--task','--family','--backend','--device ','--out-dir','--out-format','--audio')) {
+        if (-not $help.text.Contains($option)) { return $false }
+    }
     $version = Invoke-YueCliProbe $Runtime.cli '--version' $pulse
     if ($version.code -ne 0 -or $version.output -notmatch '(?im)^audio\.cpp\s+(\d+\.\d+\.\d+)') { return $false }
     if ([version]$Matches[1] -ne $Runtime.version) { return $false }
-    $devices = Invoke-YueCliProbe $Runtime.cli '--list-devices' $pulse
-    if ($devices.code -ne 0 -or $devices.text -notmatch ('(?im)^'+$Runtime.backend+':\d+\s')) { return $false }
+    $devices = Invoke-YueCliProbe $Runtime.cli '--list-devices --json' $pulse
+    if ($devices.code -ne 0) { return $false }
+    $allDevices = @(($devices.output | ConvertFrom-Json).devices)
+    if ('cpu' -notin $allDevices.backend) { return $false }
+    $items = @($allDevices | Where-Object backend -eq $Runtime.backend)
+    if (-not $items.Count) { return $false }
+    $Runtime | Add-Member NoteProperty devices @($items | ForEach-Object {
+        @{index=[int]$_.index; name=$_.description.Trim(); pci=[string]$_.pci_bus_id; bytes=[long]$_.memory.total_bytes}
+    }) -Force
     $loaders = Invoke-YueCliProbe $Runtime.cli '--list-loaders --json' $pulse
     if ($loaders.code -ne 0) { return $false }
     $available = ($loaders.output | ConvertFrom-Json).loaders.PSObject.Properties.Name
@@ -70,8 +90,9 @@ function Find-ReaStemsSharedRuntime([string]$Shared, [string[]]$Variants, $Catal
         $runtime = Get-ReaStemsRuntime $Shared $folder.Name
         if ($runtime -and $runtime.variant -in $Variants) { $runtime }
     }
-    $ordered = $candidates | Sort-Object @{Expression='version';Descending=$true},
-        @{Expression={ [array]::IndexOf($Variants,$_.variant) }}
+    $default = (Read-AitJson (Join-Path $Shared 'current.json')).directory
+    $ordered = $candidates | Sort-Object @{Expression={ $_.name -eq $default }; Descending=$true},
+        @{Expression={ [array]::IndexOf($Variants,$_.variant) }}, @{Expression='version';Descending=$true}
     foreach ($runtime in $ordered) {
         Assert-AitNotCancelled
         try {
@@ -107,7 +128,7 @@ function Receive-ReaStemsRuntimeArchive($Asset, [string]$Archive, [long]$Done, [
     if (Test-ReaStemsFile $Archive $Asset) { return }
     $partial = $Archive+'.part'
     Assert-AitOrdinaryPath $partial
-    $progress = @{at=[datetime]::MinValue}
+    $progress = @{at=[datetime]::MinValue;total=$Total;offset=$Done}
     $pulse = {
         try { Assert-AitNotCancelled } catch { throw 'AIWIST_JOB_CANCELLED' }
         $now = [datetime]::UtcNow
@@ -115,7 +136,7 @@ function Receive-ReaStemsRuntimeArchive($Asset, [string]$Archive, [long]$Done, [
         if ($now -lt $progress.at.AddMilliseconds(500)) { return }
         $progress.at = $now
         $bytes = if ([IO.File]::Exists($partial)) { (Get-Item -LiteralPath $partial).Length } else { 0 }
-        Write-AitEvent 'downloading' ('audio.cpp · '+$Asset.name) ($Done+$bytes) $Total
+        Write-AitEvent 'downloading' ('audio.cpp · '+$Asset.name) ($progress.offset+$bytes) $progress.total
     }
     try { Receive-AiYuE2HttpsFile $Asset.url $partial $Asset.bytes $pulse }
     catch { Assert-AitNotCancelled; throw }
@@ -179,61 +200,132 @@ function Install-ReaStemsRuntime([string]$Shared, $Package, $Catalog) {
             }
         }
     }
-    return Get-ReaStemsRuntime $Shared $Package.directory
+    $published = Get-ReaStemsRuntime $Shared $Package.directory
+    if (-not (Test-ReaStemsRuntime $published $Catalog)) { throw 'Проверка установленного audio.cpp не пройдена.' }
+    return $published
+}
+
+function Get-ReaStemsVariants($Hardware, [string]$Backend) {
+    if ($Backend -in @('auto','cuda')) {
+        foreach ($candidate in @('cuda13.3','cuda12.4')) {
+            try { Resolve-YueRuntimeVariant $Hardware $candidate } catch { continue }
+        }
+        if ($Backend -eq 'auto') { 'vulkan'; 'cpu' }
+    } else { Resolve-YueRuntimeVariant $Hardware $Backend }
+}
+
+function Get-ReaStemsReleases([string]$Variant) {
+    $headers = @{'User-Agent'='Ai-ReaStems';Accept='application/vnd.github+json'}
+    $response = Invoke-RestMethod 'https://api.github.com/repos/0xShug0/audio.cpp/releases?per_page=30' -Headers $headers -TimeoutSec 30
+    foreach ($item in @(Get-AudioCppStableReleases @($response) $script:ReaStemsMinimumAudioCpp)) {
+        Assert-AitNotCancelled
+        try { $p = Get-YueReleasePackage $item $Variant } catch { continue }
+        @{version=$p.version; variant=$p.id; bytes=[long]($p.assets | Measure-Object bytes -Sum).Sum}
+    }
+}
+
+function Invoke-ReaStemsCleanup($Shared,$App,$Config,$Catalog) {
+    $versions = Join-Path $Shared 'versions'
+    Assert-AitOrdinaryPath $versions
+    if (-not [IO.File]::Exists((Join-Path $Shared 'consumers.json'))) { throw 'Не найден реестр установленных скриптов.' }
+    $keep = @(Get-AudioCppProtectedVersions $Shared) + @((Read-ReaStemsRuntimeName $App),(Read-ReaStemsRuntimeName $App 'previous'))
+    $fallback = $false
+    $candidates = @(foreach ($dir in Get-ChildItem -LiteralPath $versions -Directory | Sort-Object LastWriteTimeUtc -Descending) {
+        if ($dir.Name -in $keep -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $rt = Get-ReaStemsRuntime $Shared $dir.Name
+        if (-not $rt -or -not [IO.File]::Exists((Join-Path $dir.FullName 'runtime_variant.txt'))) { continue }
+        if (-not $fallback -and (Test-ReaStemsRuntime $rt $Catalog)) { $fallback=$true; continue }
+        $files = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -Force)
+        if ($files | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { continue }
+        @{directory=$dir.Name; bytes=[long](($files | Where-Object { -not $_.PSIsContainer } | Measure-Object Length -Sum).Sum)}
+    })
+    if ($Config.operation -eq 'cleanup-preview') {
+        return @{ok=$true; cleanup=$candidates;message="Незакреплённых сборок для очистки — $($candidates.Count)."}
+    }
+    # Rebuild the protected inventory inside the same store lock; no incoming paths are used.
+    $chosen = @($Config.confirmed)
+    if (-not $chosen.Count -or $chosen.Count -ne $candidates.Count -or
+        @($candidates | Where-Object { $_.directory -cnotin $chosen }).Count) {
+        throw 'Список сборок изменился. Проверьте его заново.'
+    }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    foreach ($entry in $candidates) {
+        Assert-AitNotCancelled
+        $resolved = (Resolve-Path -LiteralPath (Join-Path $versions $entry.directory)).ProviderPath
+        if ([IO.Path]::GetDirectoryName($resolved) -ine $versions -or
+            [IO.Path]::GetFileName($resolved) -cne $entry.directory) { throw 'Неверный путь сборки.' }
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($resolved,'OnlyErrorDialogs','SendToRecycleBin','ThrowException')
+    }
+    return @{ok=$true;message='Неиспользуемые сборки отправлены в корзину.'}
+}
+
+function Connect-ReaStemsBuild($Shared,$App,$Build,$Current,[string]$Backend) {
+    if ($Backend -notin @('auto','cpu',$Build.backend)) { $Backend='auto' }
+    $id = Get-AudioCppConsumerId $App
+    $registered = @(Read-AudioCppConsumers $Shared | Where-Object { $_.id -eq $id -and $_.active -eq $Build.name })
+    if ($Current.name -ne $Build.name -or -not $registered.Count) {
+        Set-ReaStemsRuntime $Shared $App $Build $Current
+    }
+    if ((Read-ReaStemsRuntimeName $App 'backend') -ne $Backend) {
+        Write-AudioCppAtomic (Join-Path $App 'runtime\backend.txt') $Backend
+    }
+    return @{ok=$true;directory=$Build.name;devices=@($Build.devices);backend=$Backend;
+        message="audio.cpp $($Build.tag) · $($Build.variant) · $Backend"}
 }
 
 function Invoke-ReaStemsEngine($Config, [string]$App, [string]$State, $Catalog) {
     $operation = [string]$Config.operation
     $requested = [string]$Config.variant
-    if ($operation -cnotin @('attach','check','install','use','rollback') -or $requested -cnotin @('auto','cuda13.3','cuda12.4','vulkan','cpu')) {
-        throw 'Неверная команда обновления audio.cpp.'
-    }
+    if ($operation -cnotin @('attach','backend','check','install','list','use','rollback','cleanup-preview','cleanup') -or
+        $requested -cnotin @('auto','cuda','cuda13.3','cuda12.4','vulkan','cpu')) { throw 'Неверная команда audio.cpp.' }
     $shared = Get-ReaStemsSharedRoot $App $State
     $store = Enter-AudioCppStore $shared
     try {
         $current = Get-ReaStemsRuntime $shared (Read-ReaStemsRuntimeName $App)
-        if ($operation -eq 'attach' -and $current) {
-            if (-not (Test-ReaStemsRuntime $current $Catalog)) { throw 'Закреплённая сборка недоступна. Выберите другую сборку audio.cpp в настройках.' }
-            Set-ReaStemsRuntime $shared $App $current $current
-            return @{ok=$true;message="Подключена общая сборка audio.cpp $($current.tag) ($($current.variant))."}
-        }
+        if ($operation -like 'cleanup*') { return Invoke-ReaStemsCleanup $shared $App $Config $Catalog }
         if ($operation -in @('use','rollback')) {
             $name = if ($operation -eq 'rollback') { Read-ReaStemsRuntimeName $App 'previous' } else { [string]$Config.directory }
             $selected = Get-ReaStemsRuntime $shared $name
-            if (-not (Test-ReaStemsRuntime $selected $Catalog)) { throw 'Выбранная сборка audio.cpp недоступна или несовместима с разделением.' }
-            Set-ReaStemsRuntime $shared $App $selected $current
-            return @{ok=$true;message="Подключена общая сборка audio.cpp $($selected.tag) ($($selected.variant))."}
+            if (-not (Test-ReaStemsRuntime $selected $Catalog)) { throw 'Сборка не прошла проверку устройства, библиотек или моделей разделения.' }
+            return Connect-ReaStemsBuild $shared $App $selected $current 'auto'
         }
-        if ($operation -eq 'attach' -and (-not [IO.Directory]::Exists((Join-Path $shared 'versions')))) {
-            return @{ok=$true;message='Установите audio.cpp в настройках.'}
+        $backend = if ($requested -like 'cuda*') { 'cuda' } else { $requested }
+        if ($operation -in @('attach','backend') -and $current -and
+            ($backend -in @('auto','cpu',$current.backend)) -and (Test-ReaStemsRuntime $current $Catalog)) {
+            return Connect-ReaStemsBuild $shared $App $current $current $backend
         }
         $hardware = Get-YueHardwareInfo
-        $variant = Resolve-YueRuntimeVariant $hardware $requested
-        $variants = if ($requested -eq 'auto') { @($variant, 'vulkan', 'cpu') | Select-Object -Unique } else { @($variant) }
-        if ($operation -eq 'attach' -or ($operation -eq 'install' -and -not $Config.runtime_version)) {
-            Write-AitEvent 'checking' 'Поиск совместимой сборки в общем хранилище audio.cpp…'
-            $localRuntime = Find-ReaStemsSharedRuntime $shared @($variants) $Catalog
-            if ($localRuntime) {
-                Set-ReaStemsRuntime $shared $App $localRuntime $current
-                return @{ok=$true;message="Подключена общая сборка audio.cpp $($localRuntime.tag) ($($localRuntime.variant))."}
-            }
-            if ($operation -eq 'attach') { return @{ok=$true;message='Установите audio.cpp в настройках.'} }
+        $variants = @(Get-ReaStemsVariants $hardware $requested)
+        if (-not $variants.Count) { throw 'CUDA недоступна. Проверьте видеокарту NVIDIA и версию драйвера.' }
+        if ($operation -in @('attach','backend')) {
+            Write-AitEvent 'checking' 'Проверка общих сборок audio.cpp…'
+            $localRuntime = Find-ReaStemsSharedRuntime $shared $variants $Catalog
+            if ($localRuntime) { return Connect-ReaStemsBuild $shared $App $localRuntime $current $backend }
+            if ($operation -eq 'attach' -and -not $current) { return @{ok=$true;message='Установите audio.cpp в настройках.'} }
+            throw 'Нет рабочей сборки для выбранного режима. Установите audio.cpp или выберите другую сборку.'
         }
         Write-AitEvent 'checking' 'Проверка официальных выпусков audio.cpp…'
         Assert-AitNotCancelled
-        $package = Get-ReaStemsRelease $requested ([string]$Config.runtime_version) $hardware
+        $variant = if ($requested -eq 'cuda') { $variants[0] } else { Resolve-YueRuntimeVariant $hardware $requested }
+        if ($operation -eq 'list') {
+            $releases = @(Get-ReaStemsReleases $variant)
+            return @{ok=$true;releases=$releases;message="Стабильных выпусков для $variant — $($releases.Count)."}
+        }
+        $query = if ($requested -eq 'auto') { 'auto' } else { $variant }
+        $package = Get-ReaStemsRelease $query ([string]$Config.runtime_version) $hardware
         Assert-AitNotCancelled
         if ($current -and ($current.name -eq $package.directory -or
             (-not $Config.runtime_version -and $current.variant -eq $package.id -and
-                $current.version -gt [version](($package.version -split '-', 2)[0])))) {
+                $current.version -gt [version](($package.version -split '-', 2)[0]))) -and (Test-ReaStemsRuntime $current $Catalog)) {
+            if ($operation -eq 'install') { return Connect-ReaStemsBuild $shared $App $current $current $backend }
             return @{ok=$true;message="Установлена актуальная сборка audio.cpp $($current.tag) ($($current.variant))."}
         }
         if ($operation -eq 'check') {
-            return @{ok=$true;latest=@{version=$package.version;variant=$package.id};message="Доступна audio.cpp $($package.version) ($($package.id))."}
+            $size = [long]($package.assets | Measure-Object bytes -Sum).Sum
+            return @{ok=$true;latest=@{version=$package.version;variant=$package.id;bytes=$size};message="Доступна audio.cpp $($package.version) ($($package.id))."}
         }
         $installed = Install-ReaStemsRuntime $shared $package $Catalog
-        Set-ReaStemsRuntime $shared $App $installed $current
-        return @{ok=$true;message="Подключена общая сборка audio.cpp $($installed.tag) ($($installed.variant))."}
+        return Connect-ReaStemsBuild $shared $App $installed $current $backend
     } finally {
         $store.ReleaseMutex()
         $store.Dispose()
