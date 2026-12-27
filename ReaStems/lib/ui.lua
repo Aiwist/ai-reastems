@@ -917,18 +917,46 @@ local function draw_storage_settings(c)
   end
 end
 
+-- The main viewport describes REAPER, not necessarily the monitor containing
+-- a floating docker. Query the work area at the centre of the settings button.
+local function settings_work_area(c)
+  if r.my_getViewport and r.ImGui_PointConvertNative then
+    local x,y=r.ImGui_PointConvertNative(c,settings_anchor_x-u(16),settings_anchor_y-u(16),true)
+    x,y=math.floor(x),math.floor(y)
+    local l,top,right,bottom=r.my_getViewport(0,0,0,0,x,y,x+1,y+1,true)
+    if l and right>l+2 and bottom>top+2 then
+      -- The outside corner may already belong to a monitor with a different DPI.
+      local x1,y1=r.ImGui_PointConvertNative(c,l+1,top+1,false)
+      local x2,y2=r.ImGui_PointConvertNative(c,right-1,bottom-1,false)
+      return math.ceil(math.min(x1,x2)),math.ceil(math.min(y1,y2)),
+             math.floor(math.max(x1,x2)),math.floor(math.max(y1,y2))
+    end
+  end
+  local viewport=r.ImGui_GetMainViewport(c)
+  local x,y=r.ImGui_Viewport_GetWorkPos(viewport)
+  local w,h=r.ImGui_Viewport_GetWorkSize(viewport)
+  return x,y,x+w,y+h
+end
+
 local function draw_settings(c)
-  reaper.ImGui_SetNextWindowPos(c, settings_anchor_x, settings_anchor_y + 6,
-    reaper.ImGui_Cond_Appearing(), 1, 0)
-  local vw, vh = reaper.ImGui_Viewport_GetWorkSize(reaper.ImGui_GetMainViewport(c))
-  reaper.ImGui_SetNextWindowSize(c, math.min(vw,ui_size(590)), 0, reaper.ImGui_Cond_Appearing())
-  reaper.ImGui_SetNextWindowSizeConstraints(c, ui_size(480), 200, ui_size(740), math.max(200, vh - 50))
+  if not r.ImGui_IsPopupOpen(c,"settings_popup") then return end
+  local left,top,right,bottom=settings_work_area(c)
+  local pad=math.min(u(10),math.floor(math.min(right-left,bottom-top)/8))
+  left,top,right,bottom=left+pad,top+pad,right-pad,bottom-pad
+  local width=math.min(u(590),right-left)
+  -- A fixed origin avoids chasing the cursor when expandable sections change height.
+  local x=math.max(left,math.min(settings_anchor_x-width,right-width))
+  local y=math.max(top,math.min(settings_anchor_y+u(6),bottom-u(740)))
+  local height=bottom-y
+  r.ImGui_SetNextWindowPos(c,x,y,r.ImGui_Cond_Always())
+  r.ImGui_SetNextWindowSize(c,width,0,r.ImGui_Cond_Always())
+  r.ImGui_SetNextWindowSizeConstraints(c,width,math.min(u(200),height),width,height)
   reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_PopupBg(), TK.bg_elev)
   reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Border(), TK.border_str)
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowPadding(), 14, 12)
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowRounding(), 7)
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowBorderSize(), 1)
-  if reaper.ImGui_BeginPopup(c, "settings_popup") then
+  if reaper.ImGui_BeginPopup(c, "settings_popup", r.ImGui_WindowFlags_NoMove()) then
     local pushed = push_font(c, FONT.inter_semi, 14)
     reaper.ImGui_TextColored(c, TK.text, ui_text("Настройки", "Settings"))
     pop_font(c, pushed)

@@ -1,4 +1,4 @@
-Ai ReaStems 0.5.0 — сведения о компонентах
+Ai ReaStems 0.5.1 — сведения о компонентах
 
 Код Ai ReaStems (Aiwist) распространяется под Apache License 2.0.
 Модули общей установки audio.cpp переиспользованы из Ai YuE2.

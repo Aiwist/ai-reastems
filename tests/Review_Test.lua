@@ -52,7 +52,7 @@ local r=setmetatable({
     return click and id:sub(-#click)==click
   end,
   ImGui_ProgressBar=function(_,p,_,_,caption)calls.progress={p,caption} end,
-  ImGui_BeginPopup=function()return false end,
+  ImGui_IsPopupOpen=function()return false end,ImGui_BeginPopup=function()return false end,
   ImGui_BeginCombo=function()return false end,ImGui_Checkbox=function()return false end,
   ImGui_IsItemHovered=function()return false end,
 }, {__index=function(_,k)
@@ -67,7 +67,7 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01"}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.5.0",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.5.1",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
@@ -95,6 +95,58 @@ for _,id in ipairs(backend.models.order) do
   end
 end
 print(n,'responsive picker layouts OK')
+-- Test the actual ImGui placement commands, including a detached dock on a
+-- high-DPI monitor above or left of the primary screen.
+local function test_settings()
+  local opened,anchorX,anchorY,dpi,bounds
+  local initial=r.ImGui_GetCursorScreenPos
+  local result
+  r.ImGui_IsPopupOpen=function(_,id)return opened and id=='settings_popup' end
+  r.ImGui_GetCursorScreenPos=function() return anchorX-w,anchorY-math.floor(32*settings.scale+.5) end
+  r.ImGui_PointConvertNative=function(_,x,y,to_native)
+    local f=to_native and dpi or 1/dpi
+    return x*f,y*f
+  end
+  r.my_getViewport=function(_,_,_,_,x,y,right,bottom,work)
+    assert(work and x>=bounds[1] and right<=bounds[3] and y>=bounds[2] and bottom<=bounds[4])
+    return table.unpack(bounds)
+  end
+  r.ImGui_SetNextWindowPos=function(_,x,y,cond)
+    result={x=x,y=y,cond=cond}
+  end
+  r.ImGui_SetNextWindowSize=function(_,width,height)result.w=width;result.h=height end
+  r.ImGui_SetNextWindowSizeConstraints=function(_,minw,minh,maxw,maxh)
+    result.maxw=maxw;result.maxh=maxh;result.minw=minw;result.minh=minh
+  end
+  r.ImGui_Cond_Always=function()return 1 end
+  local cases=0
+  opened=true
+  for _,rect in ipairs({{0,0,2560,1390},{-1920,40,0,1080},{240,-900,1520,0},{0,0,680,550}}) do
+    bounds=rect
+    for _,factor in ipairs({1,1.25,1.5}) do
+      dpi=factor
+      for _,scale in ipairs({.75,1,1.25,1.5}) do
+        settings.scale=scale
+        for _,fx in ipairs({.15,.62,.98}) do
+          for _,fy in ipairs({.1,.95}) do
+            anchorX=math.floor((rect[1]+(rect[3]-rect[1])*fx)/dpi)
+            anchorY=math.floor((rect[2]+(rect[4]-rect[2])*fy)/dpi)
+            draw()
+            assert(result.cond==1 and result.w>0 and result.minw==result.w and result.w==result.maxw)
+            assert(result.h==0 and result.maxh>=result.minh and result.minh>0)
+            assert(result.x*dpi>=rect[1] and (result.x+result.w)*dpi<=rect[3])
+            assert(result.y*dpi>=rect[2] and (result.y+result.maxh)*dpi<=rect[4])
+            cases=cases+1
+          end
+        end
+      end
+    end
+  end
+  opened=false
+  r.ImGui_GetCursorScreenPos=initial
+  print(cases,'settings popup placements OK')
+end
+test_settings()
 m.split_model='deformer_s'
 draw('##select_all')
 local flags=m.split_outputs.deformer_s
