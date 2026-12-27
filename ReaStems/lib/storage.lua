@@ -68,7 +68,7 @@ function M.new(r, section)
   local model_folder = unpack_path(r.GetExtState(section, 'models_path'), root, profile) or default_models
   local storage = {
     root = root, mode = mode, system = system, portable = portable, model_folder = model_folder,
-    default_models = default_models, profile = profile,
+    default_models = default_models, profile = profile, local_data = local_data,
   }
   local function require_folder(folder)
     assert(type(folder) == 'string', 'Укажите путь к папке.')
@@ -126,10 +126,6 @@ function M.new(r, section)
       for _, entry in ipairs(target_paths) do remember(unpack_path(entry, target, profile)) end
     end
     assert(J.save_json(target .. '/model_folders.json', J.array(paths)), 'Не удалось сохранить пути к моделям.')
-    local engine = self:read(root .. '/stems_active.json')
-    if type(engine) == 'table' and not r.file_exists(target .. '/stems_active.json') then
-      assert(J.save_json(target .. '/stems_active.json', engine), 'Не удалось сохранить выбранный движок.')
-    end
     r.SetExtState(section, 'storage_path', new_mode == 'custom' and pack_path(target, nil, profile) or '', true)
     r.SetExtState(section, 'storage_mode', new_mode, true)
     self.restart_required = true
@@ -163,23 +159,6 @@ function M.new(r, section)
       if path:lower() ~= self.model_folder:lower() then result[#result + 1] = path end
     end
     return result
-  end
-  function storage:legacy_model(id)
-    local old_system = norm(local_data .. '\\Aiwist\\Ai Transcriber')
-    local old_root = is_portable and profile .. '\\Data\\Ai Transcriber' or old_system
-    local ok, old = pcall(J.decode, r.GetExtState('AiwistTranscriber2', 'data_storage_v1'))
-    if ok and type(old) == 'table' then
-      if old.mode == 'system' then old_root = old_system
-      elseif old.mode == 'portable' then old_root = profile .. '\\Data\\Ai Transcriber'
-      elseif old.mode == 'custom' and type(old.path) == 'string' then
-        old_root = norm(old.relative and profile .. '\\' .. old.path or old.path)
-      end
-    end
-    if not valid(old_root) then return nil end
-    local registry = J.load_json(old_root .. '/native_active.json', {})
-    if type(registry) ~= 'table' then return nil end
-    local entry = registry[id == 'mdx23c_drumsep' and 'drumsep' or id]
-    if type(entry) == 'table' then return unpack_path(entry.model, old_root, profile) end
   end
   return storage
 end

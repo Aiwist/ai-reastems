@@ -1,23 +1,30 @@
-Ai ReaStems 0.2.6 — сведения о компонентах
+Ai ReaStems 0.3.0 — сведения о компонентах
 
-Ai ReaStems (Aiwist). Исходный Lua-код адаптирован из Ai Transcriber Plus и
-распространяется под Apache License 2.0. См. licenses/AiReaStems-APACHE-2.0.txt.
+Код Ai ReaStems (Aiwist) распространяется под Apache License 2.0.
+Модули общей установки audio.cpp переиспользованы из Ai YuE2.
+См. licenses/AiReaStems-APACHE-2.0.txt.
 
-Движок stems.cpp 0.1.6, Windows x64, Vulkan/CPU.
-Лицензия MIT. Авторы и уведомления о сторонних компонентах находятся
-в runtime/stems-v0.1.6. Исходники:
-https://github.com/betweentwomidnights/stems.cpp/tree/v0.1.6
+Движок audio.cpp 0.9.9 или новее подключается из общего хранилища или
+скачивается из официальных GitHub Releases. Движок использует Apache
+License 2.0. Сборки содержат собственные уведомления о сторонних компонентах.
+https://github.com/0xShug0/audio.cpp
 
-ReaImGui устанавливается отдельно при необходимости:
+ReaImGui устанавливается отдельно при необходимости.
 https://github.com/cfillion/reaimgui
 
-Шрифты Inter и JetBrains Mono используют SIL Open Font License 1.1,
-значок настройки взят из Lucide. Тексты лицензий лежат в папке licenses.
+Шрифты Inter и JetBrains Mono используют SIL Open Font License 1.1.
+Значок настройки взят из Lucide. Тексты лицензий лежат в папке licenses.
 
-Модели загружаются отдельно из репозиториев thepatch на Hugging Face.
-HTDemucs и Mel-Band RoFormer Kim — MIT.
-BS-RoFormer Room DeReverb — GPL-3.0.
-ViperX 317, UVR VR, MDX-Net Kim Vocal 2 и MDX23C DrumSep опубликованы
-с пометкой об отсутствии лицензии на исходные веса. Условия использования
-для каждой модели указаны в её карточке:
-https://github.com/betweentwomidnights/stems.cpp/blob/v0.1.6/docs/DISTRIBUTION.md
+Веса загружаются напрямую из репозитория audio-cpp/audio.cpp-gguf.
+DeFormer-S и DeFormer-M созданы Or Tal и Yossi Adi (Meta FAIR / Hebrew
+University of Jerusalem). Исходные веса и их конверсии разрешены для
+некоммерческого использования по CC BY-NC 4.0.
+https://huggingface.co/facebook/DeFormer
+https://creativecommons.org/licenses/by-nc/4.0/
+
+HTDemucs и Mel-Band RoFormer обозначены в каталоге как MIT.
+BS-RoFormer ep368 обозначен в каталоге как Apache 2.0, происхождение
+чекпойнта не документировано. Для BS-RoFormer SW лицензия исходных весов
+не указана. Условия каждой модели приведены в каталоге audio.cpp.
+https://huggingface.co/audio-cpp/audio.cpp-gguf
+https://github.com/0xShug0/audio.cpp/blob/main/docs/model_licenses.md

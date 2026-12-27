@@ -1,0 +1,43 @@
+local M = {}
+M.variants = {auto = true, ['cuda13.3'] = true, ['cuda12.4'] = true, vulkan = true, cpu = true}
+
+local function read(path)
+  local file = io.open(path, 'rb')
+  if not file then return end
+  local value = file:read(4096)
+  file:close()
+  value = value and value:gsub('^\239\187\191', ''):match('^%s*(.-)%s*$')
+  if value and value ~= '' and not value:find('[%z\1-\31]') then return value end
+end
+
+local function parse(name)
+  if type(name) ~= 'string' or not name:match('^audio%.cpp%-[A-Za-z0-9._-]+$')
+      or name:find('..', 1, true) then return end
+  local version, variant = name:match('^audio%.cpp%-(.+)%-([%w.]+)$')
+  if not M.variants[variant] or variant == 'auto' then return end
+  local major, minor, patch = (version or ''):match('^(%d+)%.(%d+)%.(%d+)')
+  major, minor, patch = tonumber(major), tonumber(minor), tonumber(patch)
+  if not patch or (major == 0 and (minor < 9 or (minor == 9 and patch < 9))) then return end
+  return version, variant
+end
+
+function M.store(directory, local_data)
+  return (read(directory .. '/audio_cpp_root.txt') or read(local_data .. '/Aiwist/audio_cpp_root.txt')
+    or local_data .. '/Audio.cpp'):gsub('[\\/]+$', '')
+end
+
+function M.get(r, directory, local_data)
+  local name = read(directory .. '/runtime/current.txt')
+  local version, variant = parse(name)
+  local shared = M.store(directory, local_data)
+  if not version then return {shared = shared}, false end
+  local root = shared .. '/versions/' .. name
+  local previous = read(directory .. '/runtime/previous.txt')
+  return {
+    shared = shared, root = root, version = version, variant = variant,
+    previous = previous ~= name and parse(previous) and
+      r.file_exists(shared .. '/versions/' .. previous .. '/audiocpp_cli.exe'),
+  }, r.file_exists(root .. '/audiocpp_cli.exe')
+end
+
+return M

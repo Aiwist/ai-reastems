@@ -2,18 +2,16 @@
 
 Ai ReaStems splits audio into stems right inside REAPER. Select audio on a
 track, pick a model and choose which stems to add to the project. Processing
-runs locally through stems.cpp. Every selected stem appears on its own track
+runs locally through audio.cpp. Every selected stem appears on its own track
 below the source item.
 
 Russian version: [README.ru.md](README.ru.md)
 
 ## Features
 
-- Split a mix into vocals, bass, drums and other parts with HTDemucs.
-- Split drum audio into kick, snare, toms, hi-hat, ride and crash with
-  MDX23C DrumSep.
-- Extract vocals and clean recordings from noise, echo and reverb with
-  dedicated models.
+- Split a mix into up to 12 instruments with DeFormer.
+- Split into four or six stems with HTDemucs and BS-RoFormer SW.
+- Extract vocals and instrumental backing with the dedicated RoFormer models.
 - Process one or several items on a track, respecting stretch markers and the
   playback rate of active takes. Gaps are filled with silence and overlaps are
   summed.
@@ -28,49 +26,26 @@ Russian version: [README.ru.md](README.ru.md)
 
 ![Ai ReaStems settings with the model catalog and engine options](Media/screenshots/settings.png)
 
-The screenshots show the 0.2.4 interface; the current installer is 0.2.6.
+The screenshots show the layout in version 0.2.4.
 
 ## Models
 
-Models are downloaded one by one from the Settings dialog: size and SHA-256
-are verified before a model is used, and no weights are bundled in the
-archive. Sizes are for the F32 variant.
+Download models individually in Settings. Ai ReaStems checks file size and
+SHA-256 before processing. DeFormer weights are licensed under CC BY-NC 4.0.
 
-**Full mix**
+| Model | Output | GGUF download |
+| --- | --- | ---: |
+| HTDemucs | drums, bass, vocals, other | 84 MB |
+| HTDemucs 6s | four stems plus guitar and piano | 55 MB |
+| DeFormer-S | 12 instrument families | 98 MB |
+| DeFormer-M | 12 instrument families | 317 MB |
+| BS-RoFormer SW | drums, bass, vocals, guitar, piano, other | 188 MB |
+| Mel-Band RoFormer | vocals, instrumental | 457 MB |
+| BS-RoFormer ep368 | vocals, instrumental | 173 MB |
 
-| Model | Splits into | Size |
-| --- | --- | --- |
-| HTDemucs | drums, bass, vocals, other | 160 MB |
-| HTDemucs FT | the same, fine-tuned | 641 MB |
-| HTDemucs 6s | the same four parts plus guitar and piano | 105 MB |
-
-**Vocals**
-
-| Model | Splits into | Size |
-| --- | --- | --- |
-| Mel-Band RoFormer (Kim) | vocals, instrumental | 871 MB |
-| BS-RoFormer (ViperX 317) | vocals, instrumental | 609 MB |
-| MDX-Net Kim Vocal 2 | vocals, instrumental — the lightest in this group | 64 MB |
-
-**Drums**
-
-| Model | Splits into | Size |
-| --- | --- | --- |
-| MDX23C DrumSep | kick, snare, toms, hi-hat, ride, crash | 417 MB |
-
-**Audio cleanup**
-
-| Model | Splits into | Size |
-| --- | --- | --- |
-| UVR DeNoise Lite | noise, clean signal | 17 MB |
-| UVR DeNoise | noise, clean signal | 121 MB |
-| UVR DeEcho Normal | echo, echo-free signal | 121 MB |
-| UVR DeEcho Aggressive | echo, echo-free signal (stronger suppression) | 121 MB |
-| UVR DeEcho DeReverb | reverb, dry signal | 213 MB |
-| BS-RoFormer Room DeReverb | room reverb, dry signal | 112 MB |
-
-13 models in total. To try the script, **HTDemucs** is enough — 160 MB, splits
-a mix into four parts.
+DeFormer provides separate acoustic and electric guitar stems, piano and keys,
+strings, winds, pitched percussion, sitar, effects, drums, bass and vocals.
+Drum kit separation is available through DrumSep in Ai Transcriber Plus.
 
 ## Installation via ReaPack
 
@@ -90,16 +65,16 @@ a mix into four parts.
 6. Open **Actions → Show action list**, find `Aiwist_ReaStems.lua` and press
    **Run**.
 
-ReaPack installs the script, the stems.cpp engine, fonts and licenses. Models
-are downloaded separately from the Ai ReaStems settings.
+ReaPack installs the script, fonts and licenses. Ai ReaStems connects a compatible
+shared audio.cpp build when it starts. Use **Set up audio.cpp** if needed, then
+install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.2.6_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.3.0_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
-the stems.cpp Vulkan/CPU engine, hooks up ReaImGui if needed and adds the
-script to the Actions list. Windows x64 and REAPER x64 are supported.
+ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.
 
 In REAPER open **Actions → Show action list**, find `Aiwist_ReaStems.lua` and
 press **Run**. Models are loaded separately from the script settings.
@@ -109,32 +84,29 @@ For manual installation, copy the contents of `ReaStems/` into
 `Aiwist_ReaStems.lua` through **New action → Load ReaScript**.
 
 Ai ReaStems is the new name of Ai Stems. On update the script reads the
-previous settings and recognises models downloaded earlier.
+previous settings. Models prepared specifically for stems.cpp have a different file layout.
 
 ## Folders and models
 
 | Stored data | Default folder |
 | --- | --- |
-| Script and bundled engine | `<REAPER resources>/Scripts/Aiwist/ReaStems/runtime/stems-v0.1.6` for the engine |
-| stems.cpp updates | `<REAPER resources>/Scripts/Aiwist/ReaStems/runtime/stems-updates` |
+| Script | `<REAPER resources>/Scripts/Aiwist/ReaStems` |
+| Shared audio.cpp builds | `%LOCALAPPDATA%/Audio.cpp/versions` |
 | Data, temporary WAV files and cache | `%LOCALAPPDATA%/Aiwist/Ai ReaStems` |
 | New GGUF models | `%LOCALAPPDATA%/Ai ReaStems/models` |
 
 With a portable REAPER, data is stored in `<REAPER resources>/Data/Ai ReaStems`
-by default and models in its `models` subfolder. Select or copy the current
-path, open the folder in Explorer, or paste a new path and press **Apply**.
-Reopen the script after changing the data folder. Models found in the previous
-folder remain available as long as it is reachable by REAPER. Cache and logs
-belong to the selected data folder.
+by default and models in its `models` subfolder. You can paste a new path and
+press **Apply**. Reopen the script after changing the data folder.
 
-The settings table lists all 13 models from the stems.cpp 0.1.6 catalog in the
-F32 variant. Models are downloaded from Hugging Face one by one. Size and
-SHA-256 are verified before a model is used. Matching GGUF files from
-Ai Transcriber Plus are not downloaded again. The engine update is started
-manually from the settings and fetches a verified Vulkan/CPU build from
-GitHub Releases.
+Ai ReaStems uses the same audio.cpp store and registry as Ai YuE2 and Ai Slovo.
+The **Stem separation engine** section checks official GitHub releases on
+request, reuses installed builds, and allows rollback. Each installation
+pins its own engine version. Compatible GGUF models already present in the
+shared audio.cpp models folder can also be reused.
 
-[stems.cpp model catalog and licenses](https://github.com/betweentwomidnights/stems.cpp/blob/v0.1.6/docs/DISTRIBUTION.md)
+[Official GGUF packages](https://huggingface.co/audio-cpp/audio.cpp-gguf#files) ·
+[Model licenses](https://github.com/0xShug0/audio.cpp/blob/main/docs/model_licenses.md)
 
 ## Diagnostics
 

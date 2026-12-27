@@ -376,7 +376,7 @@ local function draw_outputs(c, model, marked)
     if reaper.ImGui_BeginTable(c, "##outputs", 2) then
       for _, stem in ipairs(module:stem_names(model)) do
         reaper.ImGui_TableNextColumn(c)
-        local changed, checked = reaper.ImGui_Checkbox(c, ui_text(table.unpack(backend.audio.names[stem] or backend.audio.composition_names[stem])) .. "##stem_" .. stem,
+        local changed, checked = reaper.ImGui_Checkbox(c, ui_text(table.unpack(backend.audio.composition_names[stem])) .. "##stem_" .. stem,
           marked[stem] ~= false)
         if changed then
           marked[stem] = checked
@@ -399,6 +399,13 @@ local function draw_actions(c, model, marked, count)
   local _, engine_ready = module:engine()
   local visible = begin_card(c, "##actions_card")
   if visible then
+    if not engine_ready and not busy then
+      reaper.ImGui_BeginDisabled(c, blocked)
+      if reaper.ImGui_Button(c, ui_text("Подключить audio.cpp", "Set up audio.cpp"), -1) then
+        action(function() module:request_engine("install") end)
+      end
+      reaper.ImGui_EndDisabled(c)
+    end
     reaper.ImGui_BeginDisabled(c, blocked or not engine_ready or not model or not module.binding or module.selection_issue ~= nil or count == 0)
     reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Button(), TK.accent_ui)
     reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_ButtonHovered(), lerp_u32(TK.accent_ui, TK.accent, .2))
@@ -442,7 +449,6 @@ local function draw_settings_models(c)
   reaper.ImGui_TableHeadersRow(c)
   local titles = {
     mix = ui_text("Композиция", "Full mix"), vocals = ui_text("Вокал", "Vocals"),
-    drums = ui_text("Барабаны", "Drums"), cleanup = ui_text("Очистка аудио", "Audio cleanup"),
   }
   local category
   for _, id in ipairs(backend.models.order) do
@@ -456,6 +462,9 @@ local function draw_settings_models(c)
     reaper.ImGui_TableNextRow(c)
     reaper.ImGui_TableNextColumn(c)
     reaper.ImGui_TextWrapped(c, model.label)
+    if model.license == "cc-by-nc-4.0" and reaper.ImGui_IsItemHovered(c) then
+      reaper.ImGui_SetTooltip(c, ui_text("CC BY-NC 4.0 · Некоммерческое использование", "CC BY-NC 4.0 · Non-commercial use"))
+    end
     reaper.ImGui_TableNextColumn(c)
     reaper.ImGui_Text(c, string.format("%.1f MB", model.bytes / 1000000))
     reaper.ImGui_TableNextColumn(c)
@@ -488,24 +497,45 @@ end
 local function draw_engine_settings(c)
   if not reaper.ImGui_CollapsingHeader(c, ui_text("Движок разделения аудио", "Stem separation engine")) then return end
   local engine, ready = module:engine()
-  reaper.ImGui_Text(c, ready and ("stems.cpp · " .. engine.version .. " · Vulkan / CPU") or
-    ui_text("Восстановите движок из установщика Ai ReaStems.", "Restore the engine from the Ai ReaStems installer."))
-  if ready then reaper.ImGui_TextWrapped(c, engine.root) end
+  reaper.ImGui_Text(c, ready and ("audio.cpp · " .. engine.version .. " · " .. engine.variant) or
+    ui_text("audio.cpp не подключён.", "audio.cpp is not connected."))
+  reaper.ImGui_TextWrapped(c, ready and engine.root or engine.shared)
   reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required == true)
+  local variants = {
+    {"auto", ui_text("Авто", "Auto")}, {"cuda13.3", "CUDA 13.3"}, {"cuda12.4", "CUDA 12.4"},
+    {"vulkan", "Vulkan"}, {"cpu", "CPU"},
+  }
+  local variant = module:runtime_variant()
+  local variant_label = variants[1][2]
+  for _, item in ipairs(variants) do if item[1] == variant then variant_label = item[2] end end
+  muted_text(c, ui_text("Сборка для обновления", "Build for updates"), false)
+  reaper.ImGui_SetNextItemWidth(c, ui_size(230))
+  if reaper.ImGui_BeginCombo(c, "##runtime_variant", variant_label) then
+    for _, item in ipairs(variants) do
+      if reaper.ImGui_Selectable(c, item[2], item[1] == variant) then module:set_runtime_variant(item[1]) end
+    end
+    reaper.ImGui_EndCombo(c)
+  end
+  if not ready and reaper.ImGui_Button(c, ui_text("Подключить audio.cpp", "Set up audio.cpp")) then
+    action(function() module:request_engine("install") end)
+  end
   if reaper.ImGui_Button(c, ui_text("Проверить обновления", "Check for updates")) then
     action(function() module:request_engine("check") end)
+  end
+  if engine.previous and reaper.ImGui_Button(c, ui_text("Вернуть предыдущую сборку", "Restore previous build")) then
+    action(function() module:request_engine("rollback") end)
   end
   local update = module:available_update()
   if update then
     reaper.ImGui_SameLine(c)
-    if reaper.ImGui_Button(c, ui_text("Обновить до ", "Update to ") .. update) then
+    if reaper.ImGui_Button(c, ui_text("Обновить до ", "Update to ") .. update.version .. " · " .. update.variant) then
       action(function() module:request_engine("install", update) end)
     end
   end
   local device = module:device()
   reaper.ImGui_Text(c, ui_text("Устройство вычисления", "Compute device"))
   reaper.ImGui_SetNextItemWidth(c, ui_size(230))
-  local auto = ui_text("Авто (Vulkan / CPU)", "Auto (Vulkan / CPU)")
+  local auto = ui_text("Авто", "Auto")
   if reaper.ImGui_BeginCombo(c, "##device", device == "cpu" and "CPU" or auto) then
     if reaper.ImGui_Selectable(c, auto, device == "auto") then save("device", "auto") end
     if reaper.ImGui_Selectable(c, "CPU", device == "cpu") then save("device", "cpu") end
@@ -614,25 +644,6 @@ local function draw_settings(c)
         end
         reaper.ImGui_EndCombo(c)
       end
-    end
-    if module.split_model == "mdx23c_drumsep" then
-      reaper.ImGui_Separator(c)
-      reaper.ImGui_BeginDisabled(c, module:busy())
-      local changed, enabled = reaper.ImGui_Checkbox(c, ui_text("Гейт стемов", "Stem gate"), module.gate_settings.enabled)
-      if changed then
-        module.gate_settings.enabled = enabled
-        module:save_settings()
-      end
-      if enabled then
-        reaper.ImGui_SetNextItemWidth(c, ui_size(230))
-        local moved, threshold = reaper.ImGui_SliderDouble(c, "##gate_threshold", module.gate_settings.threshold_db,
-          -60, 0, ui_text("Порог %.1f дБFS", "Threshold %.1f dBFS"))
-        if moved then
-          module.gate_settings.threshold_db = threshold
-          module:save_settings()
-        end
-      end
-      reaper.ImGui_EndDisabled(c)
     end
     reaper.ImGui_EndPopup(c)
   end

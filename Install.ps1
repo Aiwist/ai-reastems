@@ -1,6 +1,6 @@
 ﻿param([switch]$LibraryOnly)
 $ErrorActionPreference='Stop'
-$script:SetupVersion='0.2.6'
+$script:SetupVersion='0.3.0'
 $script:SetupPayloadRoot=Join-Path $PSScriptRoot 'ReaStems'
 function Get-SetupSafePath([string]$Root,[string]$Relative) {
     $base=[IO.Path]::GetFullPath($Root).TrimEnd('\')
@@ -53,7 +53,8 @@ function Get-SetupPayload([string]$SourceRoot) {
         $payload[$entry.Name]=[IO.File]::ReadAllBytes($path)
         if((Get-SetupHash $payload[$entry.Name]) -cne $entry.Value){throw ('Контрольная сумма не совпадает: '+$entry.Name)}
     }
-    foreach($file in @('Aiwist_ReaStems.lua','INSTALL_LICENSES_RU.txt','Register_Ai_ReaStems.lua','setup/worker.ps1','runtime/stems-v0.1.6/stems-split.exe')){
+    foreach($file in @('Aiwist_ReaStems.lua','INSTALL_LICENSES_RU.txt','Register_Ai_ReaStems.lua',
+        'setup/worker.ps1','setup/audio_cpp_runtime.ps1','setup/audio_cpp_shared.ps1','models_catalog.json')){
         if(-not $payload.ContainsKey($file)){throw ('Неполный пакет: '+$file)}
     }
     $payload['manifest.json']=$manifestBytes
@@ -208,7 +209,7 @@ function Show-SetupWindow {
     $script:SetupStepsBox=New-Object Windows.Forms.TextBox; $steps=$script:SetupStepsBox; $steps.SetBounds(28,309,604,103)
     $steps.Multiline=$true; $steps.ReadOnly=$true; $steps.BorderStyle='None'; $steps.ScrollBars='Vertical'
     $steps.BackColor=[Drawing.Color]::FromArgb(41,44,47); $steps.ForeColor=$form.ForeColor
-    $steps.Text=@('Скрипт будет автоматически добавлен в Actions.','Если REAPER закрыт, установщик предложит открыть его.','После установки: Actions → Show action list → Ai ReaStems → Run.','stems.cpp Vulkan/CPU входит в комплект. Модели устанавливаются в настройках.','Перед обновлением закройте окно Ai ReaStems.') -join [Environment]::NewLine
+    $steps.Text=@('Скрипт будет автоматически добавлен в Actions.','Если REAPER закрыт, установщик предложит открыть его.','После установки: Actions → Show action list → Ai ReaStems → Run.','Ai ReaStems подключит общую сборку audio.cpp. При необходимости установите движок и модели из окна скрипта.','Перед обновлением закройте окно Ai ReaStems.') -join [Environment]::NewLine
     $form.Controls.Add($steps)
     $script:SetupRegisterButton=New-SetupButton 'Добавить в Actions' 28 420 604 29 $false
     $script:SetupRegisterButton.Visible=$false

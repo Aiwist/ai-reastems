@@ -1,9 +1,9 @@
--- @version 0.2.6
+-- @version 0.3.0
 -- @description Ai ReaStems
 -- @author Aiwist
 
 local r = reaper
-local name, version = 'Ai ReaStems', '0.2.6'
+local name, version = 'Ai ReaStems', '0.3.0'
 local section = 'AiwistStems'
 local directory = debug.getinfo(1, 'S').source:sub(2):match('^(.*)[/\\]')
 local parent_section = 'AiwistTranscriber2'
@@ -67,6 +67,8 @@ local function own_window()
   return true
 end
 if not own_window() then return end
+local attached, attach_error = pcall(module.attach_shared_engine, module)
+if not attached then module:fail(attach_error) end
 
 r.atexit(function()
   pcall(module.shutdown, module)

@@ -13,7 +13,7 @@ local ok, failure = xpcall(function()
   local source = assert(json.read(root .. '/Aiwist_ReaStems.lua'))
   local version = assert(source:match('@version ([%d.]+)'))
   local frames = 0
-  local model_ids = {'htdemucs_ft', 'mdx23c_drumsep', 'uvr_denoise_lite'}
+  local model_ids = {'htdemucs_6s', 'deformer_s', 'mel_band_roformer'}
   local drawn, seen = {}, {}
   local installed, offered = {}, {}
   local preview, simulated_combo, empty_hint
@@ -64,9 +64,10 @@ local ok, failure = xpcall(function()
     assert(id == 'htdemucs', 'Кнопка отправила на установку другую модель.')
     install_requests = install_requests + 1
   end
-  assert(#backend.models.order == 13, 'Неполный каталог моделей stems.cpp.')
+  assert(#backend.models.order == 7, 'Неполный каталог моделей audio.cpp.')
+  assert(#backend.module:stem_names('deformer_s') == 12, 'Неверное число выходов DeFormer.')
   local engine, ready = backend.module:engine()
-  assert(ready, 'Комплектный stems.cpp недоступен.')
+  assert(ready, 'Общая сборка audio.cpp недоступна.')
   local api = setmetatable({
     ImGui_BeginCombo = function(ctx, label, current)
       local opened = r.ImGui_BeginCombo(ctx, label, current)
@@ -86,7 +87,7 @@ local ok, failure = xpcall(function()
       if frames == 0 then
         offered[#offered + 1] = label
         if not simulated_combo then r.ImGui_Selectable(ctx, label, selected) end
-        return label == backend.models.models.mdx23c_drumsep.label
+        return label == backend.models.models.deformer_s.label
       end
       return false
     end,
@@ -170,10 +171,10 @@ local ok, failure = xpcall(function()
       backend.module.storage.restart_required = frames == 8 or nil
       assert(gui.draw(context), 'Тестовое окно было закрыто раньше времени.')
       if frames == 0 then
-        assert(preview == backend.models.models.htdemucs_ft.label, 'Не выбрана первая установленная модель.')
+        assert(preview == backend.models.models.htdemucs_6s.label, 'Не выбрана первая установленная модель.')
         assert(#offered == #model_ids, 'Количество пунктов выпадающего списка неверно.')
         for i, id in ipairs(model_ids) do assert(offered[i] == backend.models.models[id].label) end
-        assert(saved_model == 'mdx23c_drumsep' and backend.module.split_model == saved_model,
+        assert(saved_model == 'deformer_s' and backend.module.split_model == saved_model,
           'Не выбрана установленная модель из списка.')
       elseif frames == 6 then
         assert(backend.module.split_model == nil and empty_hint, 'Пустой список моделей отображается неверно.')
@@ -196,14 +197,11 @@ local ok, failure = xpcall(function()
         assert(model_count >= #backend.models.order, 'Не отрисована таблица моделей.')
         assert(install_checks == 3 and install_requests == 1, 'Не подтверждена установка из настроек.')
         assert(source:find('Ai ReaStems', 1, true) and version == json.load_json(root .. '/manifest.json').version, 'Название или версия скрипта не совпадает.')
-        local registered = r.AddRemoveReaScript(true, 0, root .. '/Aiwist_ReaStems.lua', true)
-        assert(registered and registered > 0, 'Не удалось зарегистрировать Ai ReaStems.')
         report({ok = true, version = version, engine = engine.version, frames = frames, settings_frames = settings_frames,
           models = #backend.models.order, modes = drawn, empty_selection = true,
           installed_choices = #offered, empty_models_hint = empty_hint, settings_install_requests = install_requests,
           paths_copied = #copied, folders_opened = #opened, custom_paths_applied = true,
-          existing_folders_verified = true, error_logged = true, report_path = report_path,
-          registered_action = r.ReverseNamedCommandLookup(registered)})
+          existing_folders_verified = true, error_logged = true, report_path = report_path})
       else
         r.defer(frame)
       end

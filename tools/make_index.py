@@ -38,7 +38,7 @@ def build():
     metadata = ET.SubElement(package, "metadata")
     ET.SubElement(metadata, "description").text = (
         "Ai ReaStems: split audio into stems inside REAPER. Windows x64; requires "
-        "ReaImGui (cfillion). Local stems.cpp engine with Vulkan and CPU builds. "
+        "ReaImGui (cfillion). Local audio.cpp engine shared by Aiwist scripts. "
         "Models download separately in Settings.")
     ET.SubElement(metadata, "link", {"rel": "website",
                                      "href": f"https://github.com/{REPOSITORY}"}).text = "GitHub"

@@ -6,4 +6,7 @@ The interface and support ZIP helpers in ReaStems/lib/ui.lua and
 ReaStems/lib/support_zip.lua were adapted from Ai Transcriber Plus by Aiwist.
 These portions retain the Apache License, Version 2.0.
 
+The audio.cpp shared-store protocol, release selection, GPU detection and
+download helpers are reused from Ai YuE2 by Aiwist.
+
 Development assisted by OpenAI Codex.

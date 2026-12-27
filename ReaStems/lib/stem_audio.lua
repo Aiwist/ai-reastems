@@ -1,18 +1,13 @@
 -- Standalone audio binding and durable, unnormalised stem export.
 local here=debug.getinfo(1,'S').source:sub(2):match('^(.*)[/\\]')
 local Identity=dofile(here..'/drum_source.lua')
-local Gate=dofile(here..'/drumsep_gate.lua')
-local M={names={kick={'Бочка','Kick'},snare={'Рабочий','Snare'},toms={'Томы','Toms'},hh={'Хай-хэт','Hi-Hat'},ride={'Райд','Ride'},crash={'Крэш','Crash'}}}
-M.order={'kick','snare','toms','hh','ride','crash'}
+local M={}
 M.composition_names={drums={'Барабаны','Drums'},bass={'Бас','Bass'},vocals={'Вокал','Vocals'},
   other={'Остальное','Other'},guitar={'Гитара','Guitar'},piano={'Фортепиано','Piano'},
-  instrumental={'Инструментал','Instrumental'}, denoised={'Без шума','Denoised'}, noise={'Шум','Noise'},
-  no_echo={'Без эха','No Echo'}, echo={'Эхо','Echo'}, no_reverb={'Без реверберации','No Reverb'},
-  noreverb={'Без реверберации','No Reverb'}, reverb={'Реверберация','Reverb'}}
-local filenames={hh='hi-hat', noreverb='no_reverb'}
-function M.title(name)
-  return filenames[name] or name
-end
+  instrumental={'Инструментал','Instrumental'}, ac_guitar={'Акустическая гитара','Acoustic Guitar'},
+  e_guitar={'Электрогитара','Electric Guitar'}, wind={'Духовые','Wind'},
+  pitched_perc={'Мелодическая перкуссия','Pitched Percussion'}, keys={'Клавишные','Keys'},
+  sitar={'Ситар','Sitar'}, sfx={'Звуковые эффекты','Sound Effects'}, strings={'Струнные','Strings'}}
 local function copy(t)local out={};for k,v in pairs(t)do out[k]=v end;return out end
 function M.snapshot(r,J,items,describe)
   assert(#items>0 and #items<=200,'Выберите от 1 до 200 аудиофрагментов на одной дорожке.')
@@ -65,11 +60,10 @@ function M.wav(path)
   end,debug.traceback)
   f:close();assert(ok,value);return value
 end
-function M.trim(from,to,padding,duration,yield_fn,gate)
+function M.trim(from,to,padding,duration,yield_fn)
   local spec=M.wav(from);local first=math.floor(padding*spec.rate+.5);local count=math.floor(duration*spec.rate+.5)
   assert(first+count<=spec.frames,'AITN-725: Стем короче исходного аудио.')
   local exists=io.open(to,'rb');if exists then exists:close();error('Файл назначения уже существует: '..to)end
-  local plan=Gate.plan(from,spec,first,count,gate,yield_fn)
   local input=assert(io.open(from,'rb'));local output
   local ok,problem=xpcall(function()
     output=assert(io.open(to,'wb'),'Не удалось сохранить стем в папку проекта.')
@@ -77,11 +71,9 @@ function M.trim(from,to,padding,duration,yield_fn,gate)
     local header='RIFF'..string.pack('<I4',36+bytes)..'WAVEfmt '..string.pack('<I4I2I2I4I4I2I2',16,spec.format,spec.channels,spec.rate,spec.rate*spec.alignment,spec.alignment,spec.bits)..'data'..string.pack('<I4',bytes)
     assert(output:write(header))
     input:seek('set',spec.offset+first*spec.alignment)
-    local done=0
     while bytes>0 do
       local size=math.min(bytes,65536);local raw=assert(input:read(size));assert(#raw==size,'Стем обрезан.')
-      if plan then raw=Gate.encode(Gate.apply(Gate.decode(raw,spec),size//spec.alignment,spec.channels,first+done,plan),spec)end
-      assert(output:write(raw));bytes=bytes-size;done=done+size//spec.alignment
+      assert(output:write(raw));bytes=bytes-size
       if yield_fn then yield_fn()end
     end
     assert(output:close());output=nil
@@ -89,11 +81,11 @@ function M.trim(from,to,padding,duration,yield_fn,gate)
   input:close();if output then output:close()end;assert(ok,problem)
   return spec
 end
-function M.media_folder(r,project,id,composition)
+function M.media_folder(r,project,id)
   -- GetProjectPathEx honours the project's configured media directory, including
   -- portable REAPER. For an unsaved tab REAPER supplies its default media path.
   local folder=r.GetProjectPathEx(project,'');assert(type(folder)=='string'and folder~='','Не удалось определить папку медиа проекта. Сохраните проект и повторите.')
-  return folder..(composition and '/ReaStems/' or '/DrumSep/')..id
+  return folder..'/ReaStems/'..id
 end
 function M.build_source_peaks(r,pcm,yield_fn,progress)
   local building=false
@@ -125,7 +117,7 @@ function M.insert_stems(r,project,track,source,files)
     local index=math.floor(r.GetMediaTrackInfo_Value(track,'IP_TRACKNUMBER'))
     for i,file in ipairs(files)do
       r.InsertTrackAtIndex(index+i-1,true);local target=assert(r.GetTrack(project,index+i-1));created[#created+1]=target
-      local title=M.title(file.name)
+      local title=file.name
       r.GetSetMediaTrackInfo_String(target,'P_NAME',title,true)
       local item=assert(r.AddMediaItemToTrack(target));r.SetMediaItemInfo_Value(item,'D_POSITION',source.position);r.SetMediaItemInfo_Value(item,'D_LENGTH',source.duration)
       r.SetMediaItemInfo_Value(item,'D_FADEINLEN',0);r.SetMediaItemInfo_Value(item,'D_FADEOUTLEN',0)

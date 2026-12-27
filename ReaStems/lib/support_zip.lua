@@ -153,7 +153,7 @@ function M.create(r, J, root, summary, prefixes, job)
   add('errors.log', root .. '/logs/errors.log')
   if identifier(job) then
     local work = root .. '/stems_jobs/' .. job .. '/'
-    for _, file in ipairs({'status.json', 'launch_error.log', 'inference.log', 'drumsep_download.log'}) do
+    for _, file in ipairs({'status.json', 'launch_error.log', 'inference.log', 'inference_cpu.log', 'component_download.log'}) do
       add('job/' .. file, work .. file)
     end
   end

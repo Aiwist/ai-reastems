@@ -2,11 +2,10 @@ local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*)[/\\]')
 local J = dofile(here .. '/json.lua')
 local Support = dofile(here .. '/support_zip.lua')
 local Storage = dofile(here .. '/storage.lua')
-local Audio = dofile(here .. '/drumsep_audio.lua')
+local Audio = dofile(here .. '/stem_audio.lua')
 local Identity = dofile(here .. '/drum_source.lua')
-local Gate = dofile(here .. '/drumsep_gate.lua')
 local Hidden = dofile(here .. '/hidden_runner.lua')
-local Runtime = dofile(here .. '/stems_runtime.lua')
+local Runtime = dofile(here .. '/audio_cpp_runtime.lua')
 local rate, chunk_size, tail = 44100, 4096, 11025
 local function payload_header(frames)
   return 'RIFF' .. string.pack('<I4', 36 + frames * 8) .. 'WAVEfmt ' ..
@@ -42,17 +41,8 @@ return function(r, directory, section)
   local manifest = J.load_json(directory .. '/manifest.json', {})
   local catalog = J.load_json(directory .. '/models_catalog.json')
   assert(catalog and catalog.schema == 1, 'Каталог моделей Ai ReaStems недоступен.')
-  local owner = {r = r, dir = directory, root = root, native = {},
-    json = {load_json = function(path, fallback) return storage:read(path, fallback) end}}
   local self = {phase = 'idle', storage = storage, models = catalog, audio = Audio, fonts = directory .. '/fonts/'}
-
-  local registry = root .. '/stems_active.json'
-  local function update_registry()
-    owner.native = storage:read(registry, storage:read(registry .. '.bak', {}))
-    if type(owner.native) ~= 'table' then owner.native = {} end
-    owner.stems_runtime_health = nil
-  end
-  update_registry()
+  local engine, engine_ready, last_engine_scan = nil, false, -math.huge
 
   local ready_files, last_scan = {}, -math.huge
   local function refresh_models(force)
@@ -71,8 +61,8 @@ return function(r, directory, section)
           if present(candidate, info.bytes) then path = candidate; break end
         end
         if not path then
-          local legacy = storage:legacy_model(id)
-          if present(legacy, info.bytes) then path = legacy end
+          local shared = Runtime.store(directory, storage.local_data) .. '/models/' .. info.folder .. '/' .. info.file
+          if present(shared, info.bytes) then path = shared end
         end
       end
       ready_files[id] = path
@@ -88,7 +78,7 @@ return function(r, directory, section)
 
   local ok, prefs = pcall(J.decode, r.GetExtState(section, 'separation'))
   prefs = ok and type(prefs) == 'table' and prefs or {}
-  self.split_model = prefs.mode == 'drums' and 'mdx23c_drumsep' or prefs.model
+  self.split_model = prefs.model
   if not catalog.models[self.split_model] then
     self.split_model = catalog.order[1]
     for _, id in ipairs(catalog.order) do
@@ -96,12 +86,10 @@ return function(r, directory, section)
     end
   end
   self.split_outputs = type(prefs.outputs) == 'table' and prefs.outputs or {}
-  if not self.split_outputs.mdx23c_drumsep then self.split_outputs.mdx23c_drumsep = self.split_outputs.drumsep end
-  self.gate_settings = Gate.settings(prefs.gate)
 
   function self:save_settings()
     r.SetExtState(section, 'separation', J.encode({
-      model = self.split_model, outputs = self.split_outputs, gate = self.gate_settings,
+      model = self.split_model, outputs = self.split_outputs,
     }), true)
   end
   function self:busy()
@@ -111,13 +99,24 @@ return function(r, directory, section)
     return r.GetExtState(section, 'device') == 'cpu' and 'cpu' or 'auto'
   end
   function self:engine()
-    return Runtime.get(owner)
+    local now = r.time_precise()
+    if now - last_engine_scan >= 1 then
+      engine, engine_ready = Runtime.get(r, directory, storage.local_data)
+      last_engine_scan = now
+    end
+    return engine, engine_ready
   end
   function self:available_update()
-    local update = owner.native.stems_update
-    local running = self:engine()
-    local latest = type(update) == 'table' and type(update.latest) == 'table' and update.latest.version
-    if Runtime.newer(latest, running.version) then return latest end
+    return self.engine_update
+  end
+  function self:runtime_variant()
+    local variant = r.GetExtState(section, 'runtime_variant')
+    return Runtime.variants[variant] and variant or 'auto'
+  end
+  function self:set_runtime_variant(variant)
+    assert(Runtime.variants[variant], 'Неизвестная сборка audio.cpp.')
+    r.SetExtState(section, 'runtime_variant', variant, true)
+    self.engine_update = nil
   end
   function self:refresh_selection()
     local project = r.EnumProjects(-1, '')
@@ -169,8 +168,10 @@ return function(r, directory, section)
     assert(catalog.models[id], 'Неизвестная модель.')
     start_component({action = 'install', model = id, folder = storage.model_folder})
   end
-  function self:request_engine(operation, version)
-    start_component({action = 'engine', operation = operation, runtime_version = version})
+  function self:request_engine(operation, update)
+    self.engine_update = nil
+    start_component({action = 'engine', operation = operation, runtime_version = update and update.version,
+      variant = update and update.variant or self:runtime_variant()})
   end
 
   local function release_input()
@@ -188,11 +189,10 @@ return function(r, directory, section)
     refresh_models(true)
     local weights = assert(self:stem_registration(id), 'Сначала установите выбранную модель.')
     local _, ready = self:engine()
-    assert(ready, 'Восстановите движок из установщика Ai ReaStems.')
+    assert(ready, 'Установите или подключите audio.cpp в настройках.')
     new_job({action = 'separate', model = id, weights = weights, device = self:device(), duration = binding.source.duration})
 
     self.choices = choices
-    self.gate = id == 'mdx23c_drumsep' and Gate.settings(self.gate_settings) or nil
     self.frames = math.floor(binding.source.duration * rate + .5)
     assert(self.frames > 0, 'Выберите более длинный фрагмент.')
     self.offset, self.parts = 0, {}
@@ -258,7 +258,7 @@ return function(r, directory, section)
 
   local function begin_import(result)
     local binding = guard()
-    local top = Audio.media_folder(r, binding.project_ptr, self.job.id, true)
+    local top = Audio.media_folder(r, binding.project_ptr, self.job.id)
     r.RecursiveCreateDirectory(top, 0)
     self.pending_wavs = {}
     self.phase, self.progress = 'importing', .94
@@ -280,9 +280,9 @@ return function(r, directory, section)
           local cached_id, stem_file = path_key:match('^(%x+)/stems/([a-z_]+)%.wav$')
           assert(wav:sub(1, #prefix):lower() == prefix:lower() and cached_id and #cached_id == 32 and stem_file == stem_id,
             'Не удалось открыть подготовленный стем.')
-          local path = top .. '/' .. Audio.title(stem_id) .. '.wav'
+          local path = top .. '/' .. stem_id .. '.wav'
           self.pending_wavs[#self.pending_wavs + 1] = path
-          Audio.trim(wav, path, 1, binding.source.duration, checkpoint, self.gate)
+          Audio.trim(wav, path, 1, binding.source.duration, checkpoint)
           Audio.build_peaks(r, path, checkpoint)
           files[#files + 1] = {name = stem_id, path = path}
         end
@@ -291,7 +291,8 @@ return function(r, directory, section)
       assert(#files > 0, 'Движок не вернул выбранные стемы.')
       Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files)
       self.pending_wavs = nil
-      self.progress, self.message = 1, 'Создано аудиодорожек: ' .. #files
+      self.progress, self.message = 1, 'Создано аудиодорожек: ' .. #files ..
+        (result.cpu_fallback and ' · вычислено на CPU' or '')
     end)
   end
 
@@ -309,7 +310,7 @@ return function(r, directory, section)
     local engine = self:engine()
     return {
       app = 'Ai ReaStems', version = manifest.version, reaper = r.GetAppVersion(), os = r.GetOS(),
-      engine = engine.version, storage_mode = storage.mode, phase = phase,
+      engine = engine.version and ('audio.cpp ' .. engine.version), storage_mode = storage.mode, phase = phase,
       model = job and job.model or self.split_model, action = job and job.action,
       job_id = job and job.id, error = tostring(problem or ''),
     }
@@ -390,7 +391,10 @@ return function(r, directory, section)
         else
           self.phase, self.job = 'idle', nil
           self.progress, self.message = 1, result.message or 'Операция отменена.'
-          update_registry()
+          if job.action == 'engine' then
+            last_engine_scan = -math.huge
+            self.engine_update = result.latest
+          end
           refresh_models(true)
         end
         return
@@ -413,5 +417,11 @@ return function(r, directory, section)
     if not worked then self:fail(problem) end
   end
   self:refresh_selection()
+  function self:attach_shared_engine()
+    local runtime, ready = self:engine()
+    if not self:busy() and not ready and r.file_exists(runtime.shared .. '/consumers.json') then
+      self:request_engine('attach')
+    end
+  end
   return {module = self, models = catalog, audio = Audio, fonts = self.fonts}
 end

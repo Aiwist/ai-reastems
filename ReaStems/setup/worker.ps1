@@ -4,7 +4,8 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'native_process.ps1')
 . (Join-Path $PSScriptRoot 'download_progress.ps1')
-. (Join-Path $PSScriptRoot 'stems_updater.ps1')
+. (Join-Path $PSScriptRoot 'verified_download.ps1')
+. (Join-Path $PSScriptRoot 'audio_cpp_runtime.ps1')
 $app=Split-Path -Parent $PSScriptRoot
 $root=[IO.Path]::GetFullPath($StateRoot).TrimEnd('\')
 $work=[IO.Path]::GetFullPath($WorkDir).TrimEnd('\')
@@ -21,10 +22,9 @@ function Complete-AiReaStems($Value){
     $Value.job_id=$id
     Write-AitJson $result $Value
 }
-function Get-ModelEntry([string]$Model){
-    $catalog=Read-AitJson (Join-Path $app 'models_catalog.json')
-    if($Model -cnotin $catalog.order){throw 'Неизвестная модель Ai ReaStems.'}
-    return $catalog.models.$Model
+function Get-ModelEntry([string]$Model,$Catalog){
+    if($Model -cnotin $Catalog.order){throw 'Неизвестная модель Ai ReaStems.'}
+    return $Catalog.models.$Model
 }
 function Install-Model($Config,$Entry){
     $folder=[IO.Path]::GetFullPath([string]$Config.folder).TrimEnd('\')
@@ -34,12 +34,12 @@ function Install-Model($Config,$Entry){
     $target=Join-Path $folder $Entry.file
     $mutex=Lock-NativeModel $target
     try{
-        $script:DrumSepRepairFiles=@{}
-        $script:DrumSepRepairFiles[$target.ToLowerInvariant()]=$true
-        $script:DrumSepDeadline=[datetime]::UtcNow.AddMinutes(30)
-        $script:DrumSepDone=0L
-        $script:DrumSepTotal=[long]$Entry.bytes
-        Get-DrumSepFile $Entry $target 'SHA256' $Entry.label
+        $script:DownloadRepairFiles=@{}
+        $script:DownloadRepairFiles[$target.ToLowerInvariant()]=$true
+        $script:DownloadDeadline=[datetime]::UtcNow.AddMinutes(30)
+        $script:DownloadDone=0L
+        $script:DownloadTotal=[long]$Entry.bytes
+        Get-ReaStemsFile $Entry $target 'SHA256' $Entry.label
         Complete-AiReaStems @{ok=$true;message=($Entry.label+' установлена и проверена.')}
     }finally{$mutex.ReleaseMutex();$mutex.Dispose()}
 }
@@ -59,7 +59,7 @@ function Get-ExistingResult([string]$Id,$Entry){
     return ,$files
 }
 function Get-StemsModelArgument([string]$Model,[string]$WorkDir){
-    # The Windows CLI uses ANSI argv but the GGUF reader expects UTF-8.
+    # Preserve the job-local path fallback for Windows GGUF readers.
     # A relative ASCII path can cross a Unicode ancestor without naming it.
     if($Model -cnotmatch '[^\x20-\x7e]'){return $Model}
     $ancestor=$WorkDir
@@ -93,12 +93,15 @@ function Invoke-Separation($Config,$Entry){
     $model=[IO.Path]::GetFullPath([string]$Config.weights)
     Assert-AitOrdinaryPath $model
     Write-AitEvent 'checking' 'Проверка модели и движка…'
-    if(-not (Test-DrumSepFile $model $Entry)){throw 'Файл модели не прошёл проверку SHA-256. Установите модель повторно.'}
-    $runtime=Get-ActiveStemsRuntime $app $root
+    if(-not (Test-ReaStemsFile $model $Entry)){throw 'Файл модели не прошёл проверку SHA-256. Установите модель повторно.'}
+    $runtime=Get-ReaStemsRuntime (Get-ReaStemsSharedRoot $app $root) (Read-ReaStemsRuntimeName $app)
+    if(-not $runtime){throw 'Установите или подключите audio.cpp в настройках Ai ReaStems.'}
+    $backend=if($Config.device -ceq 'cpu'){'cpu'}else{$runtime.backend}
     $input=Join-Path $work 'input.wav'
     Assert-AitOrdinaryPath $input
     $inputHash=(Get-FileHash -LiteralPath $input).Hash
-    $key=$inputHash+'-'+$Entry.sha256+'-'+($runtime.identity -replace ':','-')+'-'+$Config.device
+    $cliHash=(Get-FileHash -LiteralPath $runtime.cli -Algorithm SHA256).Hash
+    $key='audio.cpp-sep-v1-'+$Entry.family+'-'+$inputHash+'-'+$Entry.sha256+'-'+$runtime.name+'-'+$cliHash+'-'+$backend
     $cache=Join-Path $root 'stems_cache'
     Assert-AitOrdinaryPath $cache
     [void][IO.Directory]::CreateDirectory($cache)
@@ -107,9 +110,11 @@ function Invoke-Separation($Config,$Entry){
     $index=Join-Path $cache ($keyHash+'.json')
     Assert-AitOrdinaryPath $index
     $files=$null
+    $actualBackend=$backend
     try{
         $saved=Read-AitJson $index
         $files=Get-ExistingResult ([string]$saved.job_id) $Entry
+        if($files -and $saved.backend -in @('cpu','cuda','vulkan')){$actualBackend=$saved.backend}
     }catch{Assert-AitNotCancelled}
     $cached=$null -ne $files
     if(-not $cached){
@@ -134,14 +139,29 @@ function Invoke-Separation($Config,$Entry){
                     Copy-StemsModel $model $localModel
                 }
             }
-            $engineArguments=@('--model',$modelArgument,'--input','input.wav','--out','stems','--float32','--stems',($Entry.stems -join ','))
-            if($Config.device -ceq 'cpu'){$engineArguments+=@('--device','cpu')}
+            $engineArguments=@('--task','sep','--family',$Entry.family,'--model',$modelArgument,
+                '--audio','input.wav','--out-dir','stems','--out-format','float32','--log')
             Write-AitEvent 'separating' ('Разделение через '+$Entry.label+'…')
-            $code=Invoke-AiLiveProcess (Join-Path $runtime.root 'stems-split.exe') $engineArguments $log -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)) $log -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+            if($code -ne 0 -and $backend -ne 'cpu' -and
+                (Read-AitLogTail $log) -match '(?i)ErrorOutOfDeviceMemory|CUDA error[^\r\n]*out of memory|GGML_STATUS_ALLOC_FAILED'){
+                Assert-AitNotCancelled
+                $failed=Join-Path $work 'stems-gpu-incomplete'
+                Assert-AitOrdinaryPath $failed
+                if([IO.Path]::GetDirectoryName((Resolve-Path -LiteralPath $separated).ProviderPath) -ine $work){
+                    throw 'Недопустимый путь промежуточного результата.'
+                }
+                Move-Item -LiteralPath $separated -Destination $failed
+                [void][IO.Directory]::CreateDirectory($separated)
+                $actualBackend='cpu'
+                $log=Join-Path $work 'inference_cpu.log'
+                Write-AitEvent 'separating' 'Видеопамяти не хватило. Повторяем разделение на CPU…'
+                $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend','cpu')) $log -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+            }
         }finally{
             if($localModel){[IO.File]::Delete($localModel)}
         }
-        if($code -ne 0){throw ('stems.cpp завершился с кодом '+$code+'. '+(Read-AitLogTail $log))}
+        if($code -ne 0){throw ('audio.cpp завершился с кодом '+$code+'. '+(Read-AitLogTail $log))}
         $sizes=@{}
         foreach($stem in $Entry.stems){
             $file=Join-Path $separated ($stem+'.wav')
@@ -150,14 +170,15 @@ function Invoke-Separation($Config,$Entry){
             $sizes[$stem]=(Get-Item -LiteralPath $file).Length
         }
         Write-AitJson (Join-Path $work 'stems.json') @{job_id=$id;sizes=$sizes}
-        Write-AitJson $index @{job_id=$id}
+        Write-AitJson $index @{job_id=$id;backend=$actualBackend}
         $files=Get-ExistingResult $id $Entry
         if(-not $files){throw 'Движок не создал полный набор стемов.'}
     }
     Assert-AitNotCancelled
-    Complete-AiReaStems @{ok=$true;stems=$files;cached=$cached}
+    Complete-AiReaStems @{ok=$true;stems=$files;cached=$cached;backend=$actualBackend;cpu_fallback=($actualBackend -ne $backend)}
 }
 $lock=$null
+$runtimeLock=$null
 try{
     if([IO.File]::Exists($result)){return}
     if($Mode -eq 'Check'){
@@ -175,12 +196,14 @@ try{
     Write-AitJson $ownerPath @{pid=$PID;started=(Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o')}
     $config=Read-AitJson (Join-Path $work 'config.json')
     if($config.schema -ne 1 -or $config.id -cne $id){throw 'Неверное задание Ai ReaStems.'}
+    Test-AitPayload $app
+    $catalog=Read-AitJson (Join-Path $app 'models_catalog.json')
+    if($config.action -cin @('engine','separate')){$runtimeLock=Enter-ReaStemsRuntimeJob $app}
     if($config.action -ceq 'engine'){
-        Invoke-StemsUpdate $config $root $work $id
+        Complete-AiReaStems (Invoke-ReaStemsEngine $config $app $root $catalog)
         return
     }
-    Test-AitPayload $app
-    $entry=Get-ModelEntry $config.model
+    $entry=Get-ModelEntry $config.model $catalog
     if($config.action -ceq 'install'){Install-Model $config $entry}
     elseif($config.action -ceq 'separate'){Invoke-Separation $config $entry}
     else{throw 'Неизвестное задание Ai ReaStems.'}
@@ -188,4 +211,7 @@ try{
     $problem=Protect-AitMessage $_.Exception.Message
     $cancelled=$problem -match 'AIT2-CANCELLED'
     Complete-AiReaStems @{ok=$false;cancelled=$cancelled;message=$(if($cancelled){'Операция отменена.'}else{$problem})}
-}finally{if($lock){$lock.Dispose()}}
+}finally{
+    if($runtimeLock){$runtimeLock.ReleaseMutex();$runtimeLock.Dispose()}
+    if($lock){$lock.Dispose()}
+}
