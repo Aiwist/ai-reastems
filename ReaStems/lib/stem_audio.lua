@@ -60,13 +60,14 @@ function M.wav(path)
   end,debug.traceback)
   f:close();assert(ok,value);return value
 end
-function M.trim(from,to,padding,duration,yield_fn)
+function M.trim(from,to,padding,duration,yield_fn,on_created)
   local spec=M.wav(from);local first=math.floor(padding*spec.rate+.5);local count=math.floor(duration*spec.rate+.5)
   assert(first+count<=spec.frames,'AITN-725: Стем короче исходного аудио.')
   local exists=io.open(to,'rb');if exists then exists:close();error('Файл назначения уже существует: '..to)end
   local input=assert(io.open(from,'rb'));local output
   local ok,problem=xpcall(function()
     output=assert(io.open(to,'wb'),'Не удалось сохранить стем в папку проекта.')
+    if on_created then on_created() end
     local bytes=count*spec.alignment
     local header='RIFF'..string.pack('<I4',36+bytes)..'WAVEfmt '..string.pack('<I4I2I2I4I4I2I2',16,spec.format,spec.channels,spec.rate,spec.rate*spec.alignment,spec.alignment,spec.bits)..'data'..string.pack('<I4',bytes)
     assert(output:write(header))

@@ -38,7 +38,12 @@ function Convert-AitStorageValue($Value,$Context,[bool]$Encode){
         return $Value
     }
     if($Value -is [Collections.IDictionary]){
-        $copy=@{};foreach($key in $Value.Keys){$copy[$key]=Convert-AitStorageValue $Value[$key] $Context $Encode};return $copy
+        # DeFormer has a stem named "keys", which shadows IDictionary.Keys in PowerShell.
+        $copy=@{}
+        foreach($pair in $Value.GetEnumerator()){
+            $copy[$pair.Key]=Convert-AitStorageValue $pair.Value $Context $Encode
+        }
+        return $copy
     }
     if($Value -is [array]){
         $copy=@(foreach($entry in $Value){Convert-AitStorageValue $entry $Context $Encode});return ,$copy

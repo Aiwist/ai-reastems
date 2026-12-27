@@ -20,6 +20,10 @@ def run_job(worker, base, model, model_id, audio):
     job_id = uuid.uuid4().hex
     job = state / "stems_jobs" / job_id
     job.mkdir(parents=True)
+    # Mirror storage:prepare() so the real path codec sees DeFormer's "keys" stem.
+    (state / ".stems_storage_context.json").write_text(json.dumps({
+        "schema": 1, "mode": "portable", "data_root": str(state), "resource_root": str(base),
+    }), encoding="utf-8")
     (job / "config.json").write_text(json.dumps({
         "schema": 1, "id": job_id, "action": "separate", "model": model_id,
         "duration": 1, "weights": str(model), "device": "auto",

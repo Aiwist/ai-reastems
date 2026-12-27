@@ -1,6 +1,8 @@
 ﻿param([switch]$LibraryOnly)
 $ErrorActionPreference='Stop'
-$script:SetupVersion='0.3.1'
+# Use this host's built-in modules even when launched from a different PowerShell edition.
+$env:PSModulePath=$PSHOME+'\Modules'
+$script:SetupVersion='0.3.2'
 $script:SetupPayloadRoot=Join-Path $PSScriptRoot 'ReaStems'
 function Get-SetupSafePath([string]$Root,[string]$Relative) {
     $base=[IO.Path]::GetFullPath($Root).TrimEnd('\')
@@ -82,7 +84,8 @@ function Install-AiReaStems([string]$ResourcePath,[string]$SourceRoot=$script:Se
     [void][IO.Directory]::CreateDirectory($target)
     $lockPath=Get-SetupSafePath $target 'setup-install.lock'
     Assert-SetupOrdinaryPath $lockPath
-    $lock=[IO.File]::Open($lockPath,'OpenOrCreate','ReadWrite','None')
+    try{$lock=[IO.File]::Open($lockPath,'OpenOrCreate','ReadWrite','None')}
+    catch [IO.IOException]{throw 'Дождитесь завершения задания или другой установки Ai ReaStems.'}
     $writeOrder=@($data.Keys | Where-Object {$_ -ne 'manifest.json'} | Sort-Object)+@('manifest.json')
     $originals=@{};$touched=[Collections.Generic.List[string]]::new()
     try{

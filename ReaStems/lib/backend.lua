@@ -45,6 +45,7 @@ return function(r, directory, section)
   local engine, engine_ready, last_engine_scan = nil, false, -math.huge
 
   local ready_files, last_scan = {}, -math.huge
+  self.repair_models = {}
   local function refresh_models(force)
     local now = r.time_precise()
     if not force and now - last_scan < 2 then return end
@@ -70,6 +71,7 @@ return function(r, directory, section)
   end
   function self:stem_registration(id)
     refresh_models(false)
+    if self.repair_models[id] == ready_files[id] then return nil end
     return ready_files[id]
   end
   function self:stem_names(id)
@@ -109,6 +111,9 @@ return function(r, directory, section)
   function self:available_update()
     return self.engine_update
   end
+  function self:installed_engines()
+    return Runtime.installed(r, self:engine().shared)
+  end
   function self:runtime_variant()
     local variant = r.GetExtState(section, 'runtime_variant')
     return Runtime.variants[variant] and variant or 'auto'
@@ -145,7 +150,10 @@ return function(r, directory, section)
   local function launch(mode)
     local job = self.job
     local ran, detail = pcall(Hidden.launch, r, directory, root, job.work, mode)
-    if not ran then self.warning = tostring(detail) end
+    if not ran then
+      if not r.file_exists(job.work .. '/worker.json') then error(detail, 0) end
+      self.warning = tostring(detail)
+    end
   end
   local function new_job(config)
     assert(not self:busy() and not storage.restart_required, 'Дождитесь завершения операции или перезапустите Ai ReaStems.')
@@ -170,7 +178,8 @@ return function(r, directory, section)
   end
   function self:request_engine(operation, update)
     self.engine_update = nil
-    start_component({action = 'engine', operation = operation, runtime_version = update and update.version,
+    start_component({action = 'engine', operation = operation, directory = update and update.directory,
+      runtime_version = update and update.version,
       variant = update and update.variant or self:runtime_variant()})
   end
 
@@ -191,6 +200,7 @@ return function(r, directory, section)
     local _, ready = self:engine()
     assert(ready, 'Установите или подключите audio.cpp в настройках.')
     new_job({action = 'separate', model = id, weights = weights, device = self:device(), duration = binding.source.duration})
+    self.job.weights = weights
 
     self.choices = choices
     self.frames = math.floor(binding.source.duration * rate + .5)
@@ -281,8 +291,9 @@ return function(r, directory, section)
           assert(wav:sub(1, #prefix):lower() == prefix:lower() and cached_id and #cached_id == 32 and stem_file == stem_id,
             'Не удалось открыть подготовленный стем.')
           local path = top .. '/' .. stem_id .. '.wav'
-          self.pending_wavs[#self.pending_wavs + 1] = path
-          Audio.trim(wav, path, 1, binding.source.duration, checkpoint)
+          Audio.trim(wav, path, 1, binding.source.duration, checkpoint, function()
+            self.pending_wavs[#self.pending_wavs + 1] = path
+          end)
           Audio.build_peaks(r, path, checkpoint)
           files[#files + 1] = {name = stem_id, path = path}
         end
@@ -297,6 +308,7 @@ return function(r, directory, section)
   end
 
   function self:fail(problem)
+    if self.job and self.job.action ~= 'separate' then r.DeleteExtState(section, 'component_job', true) end
     if self.phase == 'running' and self.job then
       pcall(J.write, self.job.work .. '/cancel.request', 'cancel\n')
     end
@@ -380,6 +392,9 @@ return function(r, directory, section)
       if result and result.job_id == job.id then
         if job.action ~= 'separate' then r.DeleteExtState(section, 'component_job', true) end
         if not result.ok and not result.cancelled then
+          if job.action == 'separate' and result.repair_model == job.model then
+            self.repair_models[job.model] = job.weights
+          end
           self:record_error(result.message)
           self.phase = 'idle'
           self.job = nil
@@ -393,7 +408,9 @@ return function(r, directory, section)
           self.progress, self.message = 1, result.message or 'Операция отменена.'
           if job.action == 'engine' then
             last_engine_scan = -math.huge
-            self.engine_update = result.latest
+            self.engine_update = type(result.latest) == 'table' and result.latest or nil
+          elseif job.action == 'install' and result.ok then
+            self.repair_models[job.model] = nil
           end
           refresh_models(true)
         end
@@ -419,9 +436,19 @@ return function(r, directory, section)
   self:refresh_selection()
   function self:attach_shared_engine()
     local runtime, ready = self:engine()
-    if not self:busy() and not ready and r.file_exists(runtime.shared .. '/consumers.json') then
-      self:request_engine('attach')
+    if self:busy() then return end
+    local registry = J.load_json(runtime.shared .. '/consumers.json', {})
+    if ready then
+      local component = directory:gsub('/', '\\'):lower()
+      local entries = type(registry) == 'table' and registry.consumers
+      for _, entry in ipairs(type(entries) == 'table' and entries or {}) do
+        if type(entry) == 'table' and entry.active == runtime.directory and type(entry.component_root) == 'string'
+            and entry.component_root:gsub('/', '\\'):lower() == component then return end
+      end
+    elseif not r.file_exists(runtime.shared .. '/consumers.json') and #self:installed_engines() == 0 then
+      return
     end
+    self:request_engine('attach')
   end
   return {module = self, models = catalog, audio = Audio, fonts = self.fonts}
 end

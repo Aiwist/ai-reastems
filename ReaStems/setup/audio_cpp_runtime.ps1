@@ -74,13 +74,22 @@ function Find-ReaStemsSharedRuntime([string]$Shared, [string[]]$Variants, $Catal
         @{Expression={ [array]::IndexOf($Variants,$_.variant) }}
     foreach ($runtime in $ordered) {
         Assert-AitNotCancelled
-        if (Test-ReaStemsRuntime $runtime $Catalog) { return $runtime }
+        try {
+            if (Test-ReaStemsRuntime $runtime $Catalog) { return $runtime }
+        } catch {
+            Assert-AitNotCancelled
+            Write-Verbose ("Skipping audio.cpp {0}: {1}" -f $runtime.name,$_.Exception.Message)
+        }
     }
 }
 
 function Set-ReaStemsRuntime([string]$Shared, [string]$App, $Runtime, $Current) {
     Assert-AitNotCancelled
     $previous = if ($Current -and $Current.name -ne $Runtime.name) { $Current.name }
+    elseif ($Current) {
+        $prior = Get-ReaStemsRuntime $Shared (Read-ReaStemsRuntimeName $App 'previous')
+        if ($prior -and $prior.name -ne $Current.name) { $prior.name }
+    }
     Set-AudioCppConsumer $Shared $App $Runtime.name $previous $Runtime.name 'Ai ReaStems'
 }
 
@@ -176,18 +185,24 @@ function Install-ReaStemsRuntime([string]$Shared, $Package, $Catalog) {
 function Invoke-ReaStemsEngine($Config, [string]$App, [string]$State, $Catalog) {
     $operation = [string]$Config.operation
     $requested = [string]$Config.variant
-    if ($operation -cnotin @('attach','check','install','rollback') -or $requested -cnotin @('auto','cuda13.3','cuda12.4','vulkan','cpu')) {
+    if ($operation -cnotin @('attach','check','install','use','rollback') -or $requested -cnotin @('auto','cuda13.3','cuda12.4','vulkan','cpu')) {
         throw 'Неверная команда обновления audio.cpp.'
     }
     $shared = Get-ReaStemsSharedRoot $App $State
     $store = Enter-AudioCppStore $shared
     try {
         $current = Get-ReaStemsRuntime $shared (Read-ReaStemsRuntimeName $App)
-        if ($operation -eq 'rollback') {
-            $previous = Get-ReaStemsRuntime $shared (Read-ReaStemsRuntimeName $App 'previous')
-            if (-not $previous -or -not (Test-ReaStemsRuntime $previous $Catalog)) { throw 'Предыдущая совместимая сборка audio.cpp недоступна.' }
-            Set-ReaStemsRuntime $shared $App $previous $current
-            return @{ok=$true;message="Выбрана предыдущая сборка audio.cpp $($previous.tag) ($($previous.variant))."}
+        if ($operation -eq 'attach' -and $current) {
+            if (-not (Test-ReaStemsRuntime $current $Catalog)) { throw 'Закреплённая сборка недоступна. Выберите другую сборку audio.cpp в настройках.' }
+            Set-ReaStemsRuntime $shared $App $current $current
+            return @{ok=$true;message="Подключена общая сборка audio.cpp $($current.tag) ($($current.variant))."}
+        }
+        if ($operation -in @('use','rollback')) {
+            $name = if ($operation -eq 'rollback') { Read-ReaStemsRuntimeName $App 'previous' } else { [string]$Config.directory }
+            $selected = Get-ReaStemsRuntime $shared $name
+            if (-not (Test-ReaStemsRuntime $selected $Catalog)) { throw 'Выбранная сборка audio.cpp недоступна или несовместима с разделением.' }
+            Set-ReaStemsRuntime $shared $App $selected $current
+            return @{ok=$true;message="Подключена общая сборка audio.cpp $($selected.tag) ($($selected.variant))."}
         }
         if ($operation -eq 'attach' -and (-not [IO.Directory]::Exists((Join-Path $shared 'versions')))) {
             return @{ok=$true;message='Установите audio.cpp в настройках.'}

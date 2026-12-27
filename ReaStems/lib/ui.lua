@@ -5,6 +5,7 @@ local ICON = {SETTINGS = utf8.char(0xE154)}
 local module = backend.module
 local settings_anchor_x, settings_anchor_y
 local folder_drafts = {}
+local installed_engines
 local function ui_size(size)
   return math.max(1, math.floor(size * settings.scale + 0.5))
 end
@@ -444,7 +445,7 @@ local function draw_settings_models(c)
   reaper.ImGui_TableSetupColumn(c, ui_text("Модель", "Model"), reaper.ImGui_TableColumnFlags_WidthStretch(), 1.65)
   reaper.ImGui_TableSetupColumn(c, ui_text("Размер", "Size"), reaper.ImGui_TableColumnFlags_WidthFixed(), ui_size(72))
   reaper.ImGui_TableSetupColumn(c, ui_text("Состояние", "Status"), reaper.ImGui_TableColumnFlags_WidthStretch())
-  reaper.ImGui_TableSetupColumn(c, "", reaper.ImGui_TableColumnFlags_WidthFixed(), ui_size(88))
+  reaper.ImGui_TableSetupColumn(c, "", reaper.ImGui_TableColumnFlags_WidthFixed(), ui_size(100))
   reaper.ImGui_TableSetupScrollFreeze(c, 0, 1)
   reaper.ImGui_TableHeadersRow(c)
   local titles = {
@@ -470,8 +471,11 @@ local function draw_settings_models(c)
     reaper.ImGui_TableNextColumn(c)
     local installed = module:stem_registration(id)
     local active = id == module.split_model
+    local repair = not installed and module.repair_models[id]
     if module.job and module.job.model == id and module.job.action == "install" then
       reaper.ImGui_TextColored(c, TK.accent, ui_text("Установка…", "Installing…"))
+    elseif repair then
+      reaper.ImGui_TextColored(c, TK.red, ui_text("Повреждена", "Damaged"))
     elseif installed then
       reaper.ImGui_TextColored(c, TK.green, active and ui_text("Активна", "Active") or ui_text("Установлена", "Installed"))
       if reaper.ImGui_IsItemHovered(c) then reaper.ImGui_SetTooltip(c, installed) end
@@ -481,6 +485,7 @@ local function draw_settings_models(c)
     reaper.ImGui_TableNextColumn(c)
     reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required or (installed and active) == true)
     local label = installed and ui_text("Выбрать", "Select") or ui_text("Установить", "Install")
+    if repair then label = ui_text("Скачать заново", "Redownload") end
     if reaper.ImGui_Button(c, label .. "##model_" .. id) then
       if installed then
         module.split_model = id
@@ -501,6 +506,24 @@ local function draw_engine_settings(c)
     ui_text("audio.cpp не подключён.", "audio.cpp is not connected."))
   reaper.ImGui_TextWrapped(c, ready and engine.root or engine.shared)
   reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required == true)
+  muted_text(c, ui_text("Установленные сборки", "Installed builds"), false)
+  reaper.ImGui_SetNextItemWidth(c, ui_size(230))
+  local current = ready and (engine.version .. " · " .. engine.variant) or ui_text("Выбрать", "Select")
+  if reaper.ImGui_BeginCombo(c, "##installed_runtime", current) then
+    if not installed_engines then installed_engines = module:installed_engines() end
+    for _, build in ipairs(installed_engines) do
+      local selected = ready and engine.directory == build.directory
+      if reaper.ImGui_Selectable(c, build.version .. " · " .. build.variant, selected) and not selected then
+        action(function() module:request_engine("use", build) end)
+      end
+    end
+    if #installed_engines == 0 then
+      muted_text(c, ui_text("Нет совместимых сборок", "No compatible builds"), false)
+    end
+    reaper.ImGui_EndCombo(c)
+  else
+    installed_engines = nil
+  end
   local variants = {
     {"auto", ui_text("Авто", "Auto")}, {"cuda13.3", "CUDA 13.3"}, {"cuda12.4", "CUDA 12.4"},
     {"vulkan", "Vulkan"}, {"cpu", "CPU"},
@@ -527,7 +550,6 @@ local function draw_engine_settings(c)
   end
   local update = module:available_update()
   if update then
-    reaper.ImGui_SameLine(c)
     if reaper.ImGui_Button(c, ui_text("Обновить до ", "Update to ") .. update.version .. " · " .. update.variant) then
       action(function() module:request_engine("install", update) end)
     end

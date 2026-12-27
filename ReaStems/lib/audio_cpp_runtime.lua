@@ -15,10 +15,28 @@ local function parse(name)
       or name:find('..', 1, true) then return end
   local version, variant = name:match('^audio%.cpp%-(.+)%-([%w.]+)$')
   if not M.variants[variant] or variant == 'auto' then return end
-  local major, minor, patch = (version or ''):match('^(%d+)%.(%d+)%.(%d+)')
+  local major, minor, patch, suffix = (version or ''):match('^(%d+)%.(%d+)%.(%d+)(.*)$')
+  if not suffix or (suffix ~= '' and not suffix:match('^%-[%w][%w._-]*$')) then return end
   major, minor, patch = tonumber(major), tonumber(minor), tonumber(patch)
   if not patch or (major == 0 and (minor < 9 or (minor == 9 and patch < 9))) then return end
   return version, variant
+end
+
+function M.installed(r, shared)
+  local versions, folder = {}, shared .. '/versions'
+  r.EnumerateSubdirectories(folder, -1)
+  local index = 0
+  while true do
+    local name = r.EnumerateSubdirectories(folder, index)
+    if not name then break end
+    local version, variant = parse(name)
+    if version and r.file_exists(folder .. '/' .. name .. '/audiocpp_cli.exe') then
+      versions[#versions + 1] = {directory = name, version = version, variant = variant}
+    end
+    index = index + 1
+  end
+  table.sort(versions, function(a, b) return a.directory > b.directory end)
+  return versions
 end
 
 function M.store(directory, local_data)
@@ -34,7 +52,7 @@ function M.get(r, directory, local_data)
   local root = shared .. '/versions/' .. name
   local previous = read(directory .. '/runtime/previous.txt')
   return {
-    shared = shared, root = root, version = version, variant = variant,
+    shared = shared, root = root, version = version, variant = variant, directory = name,
     previous = previous ~= name and parse(previous) and
       r.file_exists(shared .. '/versions/' .. previous .. '/audiocpp_cli.exe'),
   }, r.file_exists(root .. '/audiocpp_cli.exe')

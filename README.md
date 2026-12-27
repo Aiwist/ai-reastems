@@ -71,7 +71,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.3.1_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.3.2_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.
@@ -104,6 +104,10 @@ The **Stem separation engine** section checks official GitHub releases on
 request, reuses installed builds, and allows rollback. Each installation
 pins its own engine version. Compatible GGUF models already present in the
 shared audio.cpp models folder can also be reused.
+
+Choose a local version of audio.cpp (0.9.9 or later) under **Installed builds**.
+The script checks compatibility before switching. If a model fails SHA-256
+verification, click **Redownload** beside that model in Settings.
 
 [Official GGUF packages](https://huggingface.co/audio-cpp/audio.cpp-gguf#files) ·
 [Model licenses](https://github.com/0xShug0/audio.cpp/blob/main/docs/model_licenses.md)

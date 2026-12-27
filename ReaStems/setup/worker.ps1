@@ -95,7 +95,10 @@ function Invoke-Separation($Config,$Entry){
     $model=[IO.Path]::GetFullPath([string]$Config.weights)
     Assert-AitOrdinaryPath $model
     Write-AitEvent 'checking' 'Проверка модели и движка…'
-    if(-not (Test-ReaStemsFile $model $Entry)){throw 'Файл модели не прошёл проверку SHA-256. Установите модель повторно.'}
+    if(-not (Test-ReaStemsFile $model $Entry)){
+        Complete-AiReaStems @{ok=$false;repair_model=$Config.model;message=($Entry.label+' не прошла проверку SHA-256. Откройте настройки и нажмите «Скачать заново».')}
+        return
+    }
     $runtime=Get-ReaStemsRuntime (Get-ReaStemsSharedRoot $app $root) (Read-ReaStemsRuntimeName $app)
     if(-not $runtime){throw 'Установите или подключите audio.cpp в настройках Ai ReaStems.'}
     $backend=if($Config.device -ceq 'cpu'){'cpu'}else{$runtime.backend}
@@ -144,7 +147,7 @@ function Invoke-Separation($Config,$Entry){
             $engineArguments=@('--task','sep','--family',$Entry.family,'--model',$modelArgument,
                 '--audio','input.wav','--out-dir','stems','--out-format','float32','--log')
             Write-AitEvent 'separating' ('Разделение через '+$Entry.label+'…')
-            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)) $log -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)) $log -Label ($Entry.label+' · '+$backend.ToUpperInvariant()) -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
             if($code -ne 0 -and $backend -ne 'cpu' -and
                 (Read-AitLogTail $log) -match '(?i)ErrorOutOfDeviceMemory|CUDA error[^\r\n]*out of memory|GGML_STATUS_ALLOC_FAILED'){
                 Assert-AitNotCancelled
@@ -158,7 +161,7 @@ function Invoke-Separation($Config,$Entry){
                 $actualBackend='cpu'
                 $log=Join-Path $work 'inference_cpu.log'
                 Write-AitEvent 'separating' 'Видеопамяти не хватило. Повторяем разделение на CPU…'
-                $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend','cpu')) $log -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+                $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend','cpu')) $log -Label ($Entry.label+' · CPU · недостаточно видеопамяти') -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
             }
         }finally{
             if($localModel){[IO.File]::Delete($localModel)}
@@ -181,6 +184,7 @@ function Invoke-Separation($Config,$Entry){
 }
 $lock=$null
 $runtimeLock=$null
+$setupLock=$null
 try{
     if([IO.File]::Exists($result)){return}
     if($Mode -eq 'Check'){
@@ -195,6 +199,13 @@ try{
     catch [IO.IOException]{return}
     if([IO.File]::Exists($result)){return}
     if([IO.File]::Exists($ownerPath)){throw 'Этот запуск Ai ReaStems уже выполнялся.'}
+    # Installer-managed copies have a persistent lock file. ReaPack can be read-only.
+    $setupPath=Join-Path $app 'setup-install.lock'
+    if([IO.File]::Exists($setupPath)){
+        Assert-AitOrdinaryPath $setupPath
+        try{$setupLock=[IO.File]::Open($setupPath,'Open','Read','Read')}
+        catch [IO.IOException]{throw 'Идёт установка Ai ReaStems. Повторите после её завершения.'}
+    }
     Write-AitJson $ownerPath @{pid=$PID;started=(Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o')}
     $config=Read-AitJson (Join-Path $work 'config.json')
     if($config.schema -ne 1 -or $config.id -cne $id){throw 'Неверное задание Ai ReaStems.'}
@@ -215,5 +226,6 @@ try{
     Complete-AiReaStems @{ok=$false;cancelled=$cancelled;message=$(if($cancelled){'Операция отменена.'}else{$problem})}
 }finally{
     if($runtimeLock){$runtimeLock.ReleaseMutex();$runtimeLock.Dispose()}
+    if($setupLock){$setupLock.Dispose()}
     if($lock){$lock.Dispose()}
 }
