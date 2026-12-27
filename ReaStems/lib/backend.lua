@@ -166,6 +166,7 @@ return function(r, directory, section)
     r.RecursiveCreateDirectory(work, 0)
     self.job = {id = id, work = work, action = config.action, operation = config.operation, model = config.model, started = r.time_precise()}
     self.error, self.warning, self.cancel_requested, self.progress = nil, nil, false, 0
+    self.windows_done, self.windows_total, self.indeterminate = nil, nil, false
     config.schema, config.id = 1, id
     assert(J.save_json(work .. '/config.json', config), 'Не удалось подготовить задание Ai ReaStems.')
   end
@@ -205,13 +206,14 @@ return function(r, directory, section)
     local runtime, ready = self:engine()
     assert(ready, 'Установите или подключите audio.cpp в настройках.')
     local gpu = self:gpu()
-    new_job({action = 'separate', model = id, weights = weights, device = mode,
+    local frames = math.floor(binding.source.duration * rate + .5)
+    assert(frames > 0, 'Выберите более длинный фрагмент.')
+    new_job({action = 'separate', model = id, weights = weights, device = mode, input_frames = frames + rate + tail,
       directory = runtime.directory, gpu = gpu and gpu.index, pci = gpu and gpu.pci, duration = binding.source.duration})
     self.job.weights = weights
 
     self.choices = choices
-    self.frames = math.floor(binding.source.duration * rate + .5)
-    assert(self.frames > 0, 'Выберите более длинный фрагмент.')
+    self.frames = frames
     self.offset, self.parts = 0, {}
     for _, item in ipairs(binding.items) do
       local source = describe(r, item)
@@ -260,7 +262,8 @@ return function(r, directory, section)
       assert(closed, detail)
       release_input()
       self.phase = 'running'
-      self.job.started = r.time_precise()
+      self.job.compute_started = r.time_precise()
+      self.message = self.language == 'en' and 'Starting audio.cpp…' or 'Запуск audio.cpp…'
       launch('Run')
     end
   end
@@ -278,10 +281,12 @@ return function(r, directory, section)
     local top = Audio.media_folder(r, binding.project_ptr, self.job.id)
     r.RecursiveCreateDirectory(top, 0)
     self.pending_wavs = {}
-    self.phase, self.progress = 'importing', .94
+    self.phase, self.progress = 'importing', .90
+    self.windows_done, self.windows_total, self.indeterminate = nil, nil, false
     self.message = result.cached and 'Стемы взяты из кэша. Сохранение WAV…' or 'Сохранение WAV…'
     self.importer = coroutine.create(function()
-      local files, seen = {}, {}
+      local files, seen, expected = {}, {}, 0
+      for _ in pairs(self.choices) do expected = expected + 1 end
       local function checkpoint()
         coroutine.yield()
         assert(not self.cancel_requested, 'Операция отменена.')
@@ -299,17 +304,19 @@ return function(r, directory, section)
           local cached_id, stem_file = path_key:match('^(%x+)/stems/([a-z_]+)%.wav$')
           assert(wav:sub(1, #prefix):lower() == prefix:lower() and cached_id and #cached_id == 32 and stem_file == stem_id,
             'Не удалось открыть подготовленный стем.')
+          self.message = string.format(self.language == 'en' and 'Saving WAV %d/%d · %s' or 'Сохранение WAV %d/%d · %s',
+            #files + 1, expected, stem_id)
           local path = top .. '/' .. stem_id .. '.wav'
           Audio.trim(wav, path, 1, binding.source.duration, checkpoint, function()
             self.pending_wavs[#self.pending_wavs + 1] = path
           end)
+          self.progress = .90 + .09 * (#files + .5) / expected
           Audio.build_peaks(r, path, checkpoint)
+          self.progress = .90 + .09 * (#files + 1) / expected
           files[#files + 1] = {name = stem_id, path = path}
         end
       end
       guard()
-      local expected = 0
-      for _ in pairs(self.choices) do expected = expected + 1 end
       assert(#files == expected and expected > 0, 'Движок не вернул все выбранные стемы.')
       Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files)
       self.pending_wavs = nil
@@ -354,6 +361,8 @@ return function(r, directory, section)
     elseif self.phase == 'exporting' then
       release_input()
       self.phase, self.job = 'idle', nil
+      self.message = self.language == 'en' and 'Cancelled.' or 'Операция отменена.'
+      return
     end
     self.cancel_requested = true
     self.message = 'Операция отменяется…'
@@ -448,11 +457,19 @@ return function(r, directory, section)
         local status = storage:read(job.work .. '/status.json')
         if status and status.job_id == job.id and not self.cancel_requested then
           self.message = status.message
-          self.progress = status.total and status.total > 0 and math.max(0, math.min(1, status.bytes / status.total)) or
-            (status.stage == 'separating' and .2 or self.progress)
+          if job.action == 'separate' then
+            local done, total = tonumber(status.windows_done), tonumber(status.windows_total)
+            local counted = done and total and total > 0 and done >= 0 and done <= total
+            self.indeterminate = not counted
+            self.windows_done = counted and done or nil
+            self.windows_total = counted and total or nil
+            if counted then self.progress = .10 + .80 * done / total end
+          elseif status.total and status.total > 0 then
+            self.progress = math.max(0, math.min(1, status.bytes / status.total))
+          end
         end
       end
-      if now - job.started >= 30 and (not job.checked or now - job.checked >= 30) then
+      if now - (job.compute_started or job.started) >= 30 and (not job.checked or now - job.checked >= 30) then
         job.checked = now
         launch('Check')
       end

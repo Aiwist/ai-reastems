@@ -162,10 +162,17 @@ function Invoke-Separation($Config,$Entry){
                     Copy-StemsModel $model $localModel
                 }
             }
+            # The Lua exporter writes a standard 44-byte header and stereo float32 samples.
+            # An external test input may have a different format. In that case skip the estimate.
+            $separation=@{family=$Entry.family;frames=0L;rate=0}
+            if($Config.input_frames -gt 0 -and (Get-Item -LiteralPath $input).Length -eq 44L+8L*$Config.input_frames){
+                $separation.frames=[long]$Config.input_frames
+                $separation.rate=44100
+            }
             $engineArguments=@('--task','sep','--family',$Entry.family,'--model',$modelArgument,
                 '--audio','input.wav','--out-dir','stems','--out-format','float32','--log')
             Write-AitEvent 'separating' ('Разделение через '+$Entry.label+'…')
-            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)+$deviceArgs) $log -Label ($Entry.label+' · '+$backend.ToUpperInvariant()) -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+            $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend',$backend)+$deviceArgs) $log -Label ($Entry.label+' · '+$backend.ToUpperInvariant()) -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work -Separation $separation
             if($code -ne 0 -and $Config.device -eq 'auto' -and $backend -ne 'cpu' -and
                 (Read-AitLogTail $log) -match '(?i)ErrorOutOfDeviceMemory|CUDA error[^\r\n]*out of memory|GGML_STATUS_ALLOC_FAILED'){
                 Assert-AitNotCancelled
@@ -179,7 +186,7 @@ function Invoke-Separation($Config,$Entry){
                 $actualBackend='cpu'
                 $log=Join-Path $work 'inference_cpu.log'
                 Write-AitEvent 'separating' 'Видеопамяти не хватило. Повторяем разделение на CPU…'
-                $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend','cpu')) $log -Label ($Entry.label+' · CPU · недостаточно видеопамяти') -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work
+                $code=Invoke-AiLiveProcess $runtime.cli ($engineArguments+@('--backend','cpu')) $log -Label ($Entry.label+' · CPU · недостаточно видеопамяти') -TimeoutSeconds 3600 -OwnProcess -WorkingDirectory $work -Separation $separation
             }
         }finally{
             if($localModel){[IO.File]::Delete($localModel)}

@@ -67,15 +67,45 @@ function Clear-AiProgressLine {
     }
 }
 
+# audio.cpp --log reports a completed inverse transform per separation window.
+# No reliable window counter is emitted by HTDemucs 0.9.9.
+function New-SeparationCounter([string]$Family, [long]$Frames, [int]$SampleRate) {
+    $counter = @{family=$Family; completed=0L; count=0L; step=0L; frames=0L}
+    if ($Family -eq 'deformer' -and $Frames -gt 0 -and $SampleRate -gt 0) {
+        # DeFormer uses 4 s segments, 2 s hops and a final flush-aligned window.
+        # Count actual exported audio (includes front and tail padding).
+        $counter.count = 1L + [long][Math]::Ceiling([Math]::Max(0.0, $Frames / $SampleRate - 4.0) / 2.0)
+    }
+    return $counter
+}
+
+function Update-SeparationCounter([hashtable]$Counter, [string]$Line) {
+    if ($Line -cnotmatch '^\[(?:TRACE|TIMING)[^\]]*\]\s+(deformer|bs_roformer|mel_band_roformer)\.(istft_ms|session\.frames|session\.step)\s+([0-9]+)(?:\.[0-9]+)?\s*$') { return }
+    if ($Matches[1] -cne $Counter.family) { return }
+    if ($Matches[2] -eq 'istft_ms') {
+        $Counter.completed++
+        if ($Counter.completed -gt $Counter.count) { $Counter.count=0L }
+    } elseif ($Counter.family -ne 'deformer') {
+        # RoFormer prints its actual padded frame count and hop size.
+        if ($Matches[2] -eq 'session.step') { $Counter.step=[long]$Matches[3] }
+        else { $Counter.frames=[long]$Matches[3] }
+        if ($Counter.frames -gt 0 -and $Counter.step -gt 0) {
+            $Counter.count=[long][Math]::Ceiling($Counter.frames / $Counter.step)
+        }
+    }
+}
+
 function Show-AiProgress([hashtable]$State, [switch]$Force) {
     # The child engine publishes its own stages. Do not overwrite them in its parent.
     if ($State.IsEngine) { return }
     Assert-AitNotCancelled
     $now = $State.Timer.Elapsed.TotalSeconds
-    if (-not $Force -and ($now - $State.LastRender) -lt 2) { return }
+    $interval = if ($State.Counter -and $State.LastCounter -ne $State.Counter.completed) { 0.25 } else { 2 }
+    if (-not $Force -and ($now - $State.LastRender) -lt $interval) { return }
+    if ($State.Counter) { $State.LastCounter=$State.Counter.completed }
     $State.LastRender = $now
     if ($State.UvTelemetry -and ($now - $State.LastChange) -ge 5) { $State.Rate=0.0 }
-    Write-AitEvent $State.Stage $State.Label $State.Bytes $State.Total $State.Rate
+    Write-AitEvent $State.Stage $State.Label $State.Bytes $State.Total $State.Rate -Counter $State.Counter
     $text = Get-AiProgressText $State
     # Do not wrap a live status over multiple rows in a narrow console.
     $width = 160
@@ -140,10 +170,14 @@ function Invoke-AiLiveProcess {
     param([string]$FilePath, [string[]]$Arguments, [string]$LogPath,
           [string]$Label, [string]$MonitorFile, [string]$HeaderPath, [int]$TimeoutSeconds = 0,
           [long]$ProgressBaseBytes = 0, [long]$ProgressTotalBytes = -1, [long]$SizeLimitBytes = 0,
-          [switch]$OwnProcess, [string]$WorkingDirectory)
+          [switch]$OwnProcess, [string]$WorkingDirectory, [hashtable]$Separation)
     Assert-AitNotCancelled
     if (-not $Label) { $Label = [IO.Path]::GetFileName($FilePath) }
     $state = New-AiProgressState $Label $LogPath
+    if ($Separation) {
+        $state.Stage='separating'
+        $state.Counter=New-SeparationCounter $Separation.family $Separation.frames $Separation.rate
+    }
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $FilePath
     $info.Arguments = (@($Arguments | ForEach-Object { ConvertTo-AiProcessArgument $_ }) -join ' ')
@@ -196,6 +230,7 @@ function Invoke-AiLiveProcess {
                             }
                         } catch { $state.Phase = 'работает' }
                     } elseif ($line) {
+                        if ($state.Counter) { Update-SeparationCounter $state.Counter $line }
                         Clear-AiProgressLine
                         # Never include a supplied HF token in console or logs.
                         if ($env:HF_TOKEN -and $env:HF_TOKEN.Length -gt 8) { $line = $line.Replace($env:HF_TOKEN,'[TOKEN REDACTED]') }

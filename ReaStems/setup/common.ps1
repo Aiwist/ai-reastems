@@ -30,16 +30,21 @@ function Protect-AitMessage([string]$Text) {
 function Assert-AitNotCancelled {
     if ($env:AIT2_CANCEL -and (Test-Path -LiteralPath $env:AIT2_CANCEL)) { throw 'AIT2-CANCELLED' }
 }
-function Write-AitEvent([string]$Stage, [string]$Message, [long]$Bytes = -1, [long]$Total = -1, [double]$Rate = 0) {
+function Write-AitEvent([string]$Stage, [string]$Message, [long]$Bytes = -1, [long]$Total = -1, [double]$Rate = 0, [hashtable]$Counter = $null) {
     Assert-AitNotCancelled
     if (-not $env:AIT2_STATUS) { return }
     if ($Stage) { $script:AitStage = $Stage }
     if ($Message) { $script:AitMessage = Protect-AitMessage $Message }
-    Write-AitJson $env:AIT2_STATUS @{
+    $eventData = @{
         schema=1; job_id=$env:AIT2_JOB_ID; state='running'; stage=$script:AitStage
         message=$script:AitMessage; bytes=$Bytes; total=$Total; rate=$Rate; pid=$PID
         updated=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     }
+    if ($Counter) {
+        $eventData.windows_done = $Counter.completed
+        $eventData.windows_total = $Counter.count
+    }
+    Write-AitJson $env:AIT2_STATUS $eventData
 }
 function Read-AitLogTail([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {return ''}
@@ -173,7 +178,7 @@ function Assert-AitOrdinaryPath([string]$Path) {
 }
 function Test-AitPayload([string]$Root) {
     $manifest=Read-AitJson (Join-Path $Root 'manifest.json')
-    if (-not $manifest -or $manifest.version -ne '0.4.0' -or -not $manifest.files) { throw 'AIT2-120: Нет корректного манифеста. Повторно распакуйте установочный архив.' }
+    if (-not $manifest -or $manifest.version -ne '0.4.1' -or -not $manifest.files) { throw 'AIT2-120: Нет корректного манифеста. Повторно распакуйте установочный архив.' }
     foreach ($entry in $manifest.files.PSObject.Properties) {
         $path=[IO.Path]::GetFullPath((Join-Path $Root $entry.Name))
         if (-not $path.StartsWith($Root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'AIT2-120: Invalid manifest path.' }

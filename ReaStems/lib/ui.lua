@@ -620,7 +620,21 @@ local function draw_actions(c, model, marked, count)
   if visible then
     if module:busy() then
       local progress = math.max(0, math.min(1, module.progress or 0))
-      reaper.ImGui_ProgressBar(c, progress, -1, 0, string.format("%d%%", math.floor(progress * 100)))
+      local caption = string.format("%d%%", math.floor(progress * 100 + .5))
+      if module.job and module.job.action == "separate" then
+        local now = reaper.time_precise()
+        local elapsed = math.max(0, math.floor(now - module.job.started))
+        if module.indeterminate then
+          -- A negative fraction animates the native ReaImGui busy indicator.
+          progress = -1 - (now % 1)
+          caption = ui_text("Обработка", "Processing")
+        elseif module.windows_total then
+          caption = caption .. string.format(ui_text("  ·  Блоки %d/%d", "  ·  Blocks %d/%d"),
+            module.windows_done, module.windows_total)
+        end
+        caption = caption .. string.format("  ·  %02d:%02d", elapsed // 60, elapsed % 60)
+      end
+      reaper.ImGui_ProgressBar(c, progress, -1, 0, caption)
       reaper.ImGui_BeginDisabled(c, module.cancel_requested)
       if reaper.ImGui_Button(c, ui_text("Остановить", "Stop")) then action(function() module:cancel() end) end
       reaper.ImGui_EndDisabled(c)

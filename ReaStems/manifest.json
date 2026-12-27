@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "app": "Ai ReaStems",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "files": {
-    "Aiwist_ReaStems.lua": "852b816518be4bc89882a9a21c248de7f39ffcc9e75d09af22dd1591abe77ffd",
-    "compat/Aiwist_Stems.lua": "638a7c8e50bfa6f8f10fd8218881b9ca44373fd42a0e172ee4018dd967de8874",
+    "Aiwist_ReaStems.lua": "e8a3da202a88d420dd9e27267d600499acad86d782eaadc481bec9712eff43c2",
+    "compat/Aiwist_Stems.lua": "783c4226c90ff1daa09ccb0d6bd3c44fb990a62d9fb49369fae3d6729b5abfd3",
     "fonts/Inter_18pt-Bold.ttf": "30a5c45ec23a594af2effe8d3b589ad22c2dede27441050a1604d00ff82fd0dc",
     "fonts/Inter_18pt-Light.ttf": "f0e82b52327efcb68e1b181019ad81d6773bc5ee2addb0b3588d5712740054cd",
     "fonts/Inter_18pt-Regular.ttf": "3e5f90a0138b38de4cf4d779ad78391974ea1df776b9164842bdcbb60ce383c5",
@@ -12,9 +12,9 @@
     "fonts/JetBrainsMono-Medium.ttf": "23d57b8a635d023c3717a9c7ac1721199d0f8c6fe4b06d4d5ba3af2170fcbaa2",
     "fonts/JetBrainsMono-Regular.ttf": "b6b1ff4ddefe36d7f2a6174e1d001cab374e594519ee9049af028d577b64c5f5",
     "fonts/lucide.ttf": "008e877bcb61dcefec75161793df2e1a872f9ec1bd23d97824a1a274c583e294",
-    "INSTALL_LICENSES_RU.txt": "a1cf2d58a4366510cbc9f620cfa7c677051b07fdc27b6ac67bf999a184adb15d",
+    "INSTALL_LICENSES_RU.txt": "0f9edbf20b65b06264acfe2714612dce9b9abbb281b3efb71f6f888cc3567c6f",
     "lib/audio_cpp_runtime.lua": "e3d42fb0eb1428f1c67d12e785c7be9bcdda585f2b568f361a9a44c5e2e92c97",
-    "lib/backend.lua": "2fe63831258f65d8636b251e746d047f8bfc923b835ab2825cbd47ea0a39f793",
+    "lib/backend.lua": "c78722e1c8aeaf539b2459ded9eb0351b2d3cb29994131226d4d8ac90831d615",
     "lib/drum_source.lua": "74d9d4c48478900510c01f8be0cf44ccc3c4de554f58c9a09aba91d96bea8e49",
     "lib/gui_context.lua": "56aaa291f7db0d7851415ac04c201b4c0e5518b32cc644fc1eceda4a3ec1f18e",
     "lib/hidden_runner.lua": "36be4eb5d666690803be04e1482a4c0eb477bd35593d33d71fa5fb1b5b15cfac",
@@ -22,7 +22,7 @@
     "lib/stem_audio.lua": "e915146895b02d7a465b1e81e01547346b2d0e2cfee268971009720ed207bbf6",
     "lib/storage.lua": "5b7ee7919abbcb61e49c089a2e19bfe7da1b74dd3cef07c369e1dc5869ff8f54",
     "lib/support_zip.lua": "9f889aca9f222c03fbf5f61cfd4362370644692690a6e317bcc7cb47d48da54e",
-    "lib/ui.lua": "062368eae266e933cf727de6c3c8d087f747e8926a062654c972ce5ab91315a4",
+    "lib/ui.lua": "1418934e9c506e9a484b9b20615f56a08a9095fd682114f64bba340d25a765ab",
     "lib/windows_paths.lua": "65a2c178e387c30b95bad3fe8fadfbf60f541abf482b6e6713131b8855952fec",
     "licenses/AiReaStems-APACHE-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "licenses/Inter-OFL-1.1.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
@@ -33,8 +33,8 @@
     "Register_Ai_ReaStems.lua": "dd690cc3630673b8e3d4a4bd77e308b319694b7159b0a2ae1ec4000ca0467a39",
     "setup/audio_cpp_runtime.ps1": "578069355466761257cf6adcc64d4cc2d0ff2ea4a475f8f14df86e29e5f1e3f6",
     "setup/audio_cpp_shared.ps1": "a2e566c1b2dc320e045e1af2be36b9e9ba73f6f41e8071a10b08d39aad5bed0d",
-    "setup/common.ps1": "e8949cc11db5021e1dfa880fa7386c94079255faceed95428b4b11b35015786d",
-    "setup/download_progress.ps1": "08bc2c71cdb947f1d2c8e95e8d24472073c2f4b9253447226926bb21c5a8ae90",
+    "setup/common.ps1": "1cc3bcb9d594cb7b5b120b709af54b97b69063a4a5cdeaf0b08acadce26520ea",
+    "setup/download_progress.ps1": "0b78cc344ddc00b07252dba13b86344ad16116ac38a24c65798255e65690fbfb",
     "setup/file_safety.ps1": "805ea42d5afa17f935ed7f544758412d6f3ee3e26644270a6e6a5bae2b0eaa76",
     "setup/gpu_probe.ps1": "6f67b491daa196ee60eee150b5d5fd7ba794168b9064de940052cb9ce2bf4321",
     "setup/launch.ps1": "5040ff270f4ff61f016876a83ef37545feffabe054d0d5638a48a95adaa16bc1",
@@ -43,6 +43,6 @@
     "setup/runtime_release.ps1": "689a89885d4c696a830712cf56a01c4e2a7aa6e55742eca2ecfe59a04a9ca1bb",
     "setup/storage_codec.ps1": "7b1b518512e224322810d38423d8613733ae46c3174a9a90206503d20c98dada",
     "setup/verified_download.ps1": "0d44de018e9b8540458d3de3ca2182cbbedcfd8b7f346e4a31c6a01b6ab5827e",
-    "setup/worker.ps1": "ff3460b4a18fb0123573d9ead48116ad6ebd8361bfa184e23b462a4c55a2a18f"
+    "setup/worker.ps1": "76835c7cb50b946664862659be2d64ad17df30e0aac689d450ed6fe4d3b7ce60"
   }
 }
