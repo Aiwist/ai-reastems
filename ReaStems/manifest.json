@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "app": "Ai ReaStems",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "files": {
-    "Aiwist_ReaStems.lua": "d11cc64eff0ec07bfe8a2ae7efbbf07f7c3c875471724acad2cda5ce7e391407",
-    "compat/Aiwist_Stems.lua": "a1e94a97cd14942369beb6344880e25e7406385f984c56455914cebdfc575762",
+    "Aiwist_ReaStems.lua": "48e2469fcf970508a73a403e9cec30ec7a613e722aa6874a65e658aa88ab39ed",
+    "compat/Aiwist_Stems.lua": "e441f31a375eb637a26acb94b8806d7847725250edf7ee6f8194eb417792bd83",
     "fonts/Inter_18pt-Bold.ttf": "30a5c45ec23a594af2effe8d3b589ad22c2dede27441050a1604d00ff82fd0dc",
     "fonts/Inter_18pt-Light.ttf": "f0e82b52327efcb68e1b181019ad81d6773bc5ee2addb0b3588d5712740054cd",
     "fonts/Inter_18pt-Regular.ttf": "3e5f90a0138b38de4cf4d779ad78391974ea1df776b9164842bdcbb60ce383c5",
@@ -12,7 +12,7 @@
     "fonts/JetBrainsMono-Medium.ttf": "23d57b8a635d023c3717a9c7ac1721199d0f8c6fe4b06d4d5ba3af2170fcbaa2",
     "fonts/JetBrainsMono-Regular.ttf": "b6b1ff4ddefe36d7f2a6174e1d001cab374e594519ee9049af028d577b64c5f5",
     "fonts/lucide.ttf": "008e877bcb61dcefec75161793df2e1a872f9ec1bd23d97824a1a274c583e294",
-    "INSTALL_LICENSES_RU.txt": "16db30f9e826eb24d9f1da66ade737f969f76d0a0583b70c2e4af9655469bae2",
+    "INSTALL_LICENSES_RU.txt": "03999e0ca387a50bfb07d98e05288f21140f7c11d8b344cae585fd93e07af003",
     "lib/audio_cpp_runtime.lua": "04f25ae5d4e3ab08d9e76e9ba98cf7741fd40ae27fc379d4b2e33d2141d2bb5f",
     "lib/backend.lua": "b016be3110fcb22162f6343d0a9c1ad4a20919c86eeff296f4449d1e82267fa1",
     "lib/drum_source.lua": "74d9d4c48478900510c01f8be0cf44ccc3c4de554f58c9a09aba91d96bea8e49",
@@ -33,16 +33,16 @@
     "Register_Ai_ReaStems.lua": "dd690cc3630673b8e3d4a4bd77e308b319694b7159b0a2ae1ec4000ca0467a39",
     "setup/audio_cpp_runtime.ps1": "d7087a47635f964a4ef2e8eab9db75515f8b8d9796b830df743eff95896ada59",
     "setup/audio_cpp_shared.ps1": "a2e566c1b2dc320e045e1af2be36b9e9ba73f6f41e8071a10b08d39aad5bed0d",
-    "setup/common.ps1": "47898ab475fad6168edd76eab077483f31b6c1295862a0f89a63a17370a4e103",
+    "setup/common.ps1": "ca63d02631e95ac0b1fb897562c3a40c38bf5f3b5cb092aec3478230f97608c2",
     "setup/download_progress.ps1": "08bc2c71cdb947f1d2c8e95e8d24472073c2f4b9253447226926bb21c5a8ae90",
     "setup/file_safety.ps1": "805ea42d5afa17f935ed7f544758412d6f3ee3e26644270a6e6a5bae2b0eaa76",
     "setup/gpu_probe.ps1": "6f67b491daa196ee60eee150b5d5fd7ba794168b9064de940052cb9ce2bf4321",
-    "setup/launch.ps1": "5cdf2331e8efe9f2c163c2349cf27956a9491de375eb6c4f13cb2f561996b829",
+    "setup/launch.ps1": "5040ff270f4ff61f016876a83ef37545feffabe054d0d5638a48a95adaa16bc1",
     "setup/native_process.ps1": "ebdd5ec57e7a594c13f5c9f701ba8c285c8b545d21196cdb254b4c53af9570ff",
     "setup/open_folder.ps1": "037ea21a91ea505292a6de1bc125cda4d7327647674cdb8ddb0a6cb78a42be98",
     "setup/runtime_release.ps1": "689a89885d4c696a830712cf56a01c4e2a7aa6e55742eca2ecfe59a04a9ca1bb",
     "setup/storage_codec.ps1": "02eaf950c505e29598c94c4c5b126139db238bb319e8365d65340d7f562aa558",
     "setup/verified_download.ps1": "0d44de018e9b8540458d3de3ca2182cbbedcfd8b7f346e4a31c6a01b6ab5827e",
-    "setup/worker.ps1": "1e399ca510de93f8566910d3a8f84f8dae2e280b100a20f65d47b68b7f53b527"
+    "setup/worker.ps1": "27b8e54561c9b89428bfeda4ad1202ef1b57b7b94c2a8822e1e89a7c33499ec4"
   }
 }

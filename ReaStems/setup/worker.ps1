@@ -1,6 +1,8 @@
 ﻿param([Parameter(Mandatory=$true)][string]$WorkDir,
     [Parameter(Mandatory=$true)][string]$StateRoot,[ValidateSet('Run','Check')][string]$Mode='Run')
 $ErrorActionPreference='Stop'
+# Use this PowerShell edition's bundled cmdlets for downloads and verification.
+$env:PSModulePath=$PSHOME+'\Modules'
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'native_process.ps1')
 . (Join-Path $PSScriptRoot 'download_progress.ps1')

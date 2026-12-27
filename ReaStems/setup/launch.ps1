@@ -1,6 +1,8 @@
 ﻿param([Parameter(Mandatory=$true)][string]$WorkDir,[Parameter(Mandatory=$true)][string]$StateRoot,
     [ValidateSet('Run','Check')][string]$Mode='Run')
 $ErrorActionPreference='Stop'
+# REAPER may inherit PowerShell 7 modules, which Windows PowerShell cannot load.
+$env:PSModulePath=$PSHOME+'\Modules'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $work=$null;$started=$false
 function Assert-LaunchOrdinary([string]$Path){

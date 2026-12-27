@@ -26,14 +26,10 @@ def run_job(worker, base, model, model_id, audio):
     }), encoding="utf-8")
     shutil.copyfile(audio, job / "input.wav")
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    # Windows PowerShell must discover its own modules when Python was started from PowerShell 7.
-    environment = os.environ.copy()
-    environment["PSModulePath"] = str(powershell.parent / "Modules")
     child = subprocess.run(
         [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
          "-File", worker, "-WorkDir", job, "-StateRoot", state],
         capture_output=True, timeout=240, creationflags=subprocess.CREATE_NO_WINDOW,
-        env=environment,
     )
     if child.returncode:
         raise RuntimeError(f"Worker exit {child.returncode}: {child.stderr!r}")

@@ -1,6 +1,6 @@
 ﻿param([switch]$LibraryOnly)
 $ErrorActionPreference='Stop'
-$script:SetupVersion='0.3.0'
+$script:SetupVersion='0.3.1'
 $script:SetupPayloadRoot=Join-Path $PSScriptRoot 'ReaStems'
 function Get-SetupSafePath([string]$Root,[string]$Relative) {
     $base=[IO.Path]::GetFullPath($Root).TrimEnd('\')

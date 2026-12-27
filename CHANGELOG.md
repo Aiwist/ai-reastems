@@ -2,6 +2,7 @@
 
 ## Не выпущено
 
+- Исправлена установка моделей при запуске REAPER с окружением PowerShell 7. Помощник загружает штатные команды Windows PowerShell, включая проверку SHA-256.
 - Разделение перенесено на audio.cpp 0.9.9 и новее. Ai ReaStems переиспользует общие сборки с Ai YuE2 и Ai Slovo, закрепляет свою версию и поддерживает ручное обновление и откат.
 - Добавлены DeFormer-S и DeFormer-M на 12 стемов, BS-RoFormer SW на шесть стемов и BS-RoFormer ep368 для вокала. HTDemucs, HTDemucs 6s и Mel-Band RoFormer теперь загружаются из каталога audio.cpp.
 - Из Ai ReaStems убраны прежние модели stems.cpp, включая DrumSep, HTDemucs FT и специализированную очистку аудио. Для разделения барабанной установки используйте DrumSep в Ai Transcriber Plus.
