@@ -1,9 +1,9 @@
--- @version 0.5.1
+-- @version 0.6.0
 -- @description Ai ReaStems
 -- @author Aiwist
 
 local r = reaper
-local name, version = 'Ai ReaStems', '0.5.1'
+local name, version = 'Ai ReaStems', '0.6.0'
 local section = 'AiwistStems'
 local directory = debug.getinfo(1, 'S').source:sub(2):match('^(.*)[/\\]')
 local parent_section = 'AiwistTranscriber2'

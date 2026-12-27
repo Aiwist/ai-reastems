@@ -21,31 +21,22 @@ local TK_LIGHT = {
   green = 0x217548FF, red = 0xC14747FF, amber = 0x8A5A12FF,
   footer_bg = 0x00000005,
 }
-local TK_DARK = {
-  bg = 0x1D2428FF, bg_elev = 0x21292EFF, card = 0x273238FF,
-  title_bg = 0x090A0BFF,
-  card_hover = 0x35383BFF, prompt_bg = 0x24272AFF,
-  border = 0xFFFFFF24, border_str = 0xFFFFFF2A,
-  text = 0xE6E8EAFF, text_muted = 0xA0A4A8FF, text_faint = 0x7A7E82FF,
-  accent = 0xF0B84FFF, accent_ui = 0x8C682DFF, accent_soft = 0x3B3020FF,
-  accent_text = 0x102124FF, input_bg = 0x171D20FF,
-  green = 0x66CC66FF, red = 0xD46F6FFF, amber = 0xF0B84FFF,
-  footer_bg = 0x00000026,
-}
 local TK_CYAN = {
-  bg = 0x1D2428FF, bg_elev = 0x21292EFF, card = 0x273238FF,
-  title_bg = 0x090A0BFF,
-  card_hover = 0x35383BFF, prompt_bg = 0x24272AFF,
-  border = 0x7BA7AE28, border_str = 0x86BBC55A,
-  text = 0xE6E8EAFF, text_muted = 0xA0A4A8FF, text_faint = 0x7A7E82FF,
-  accent = 0x6ED6D4FF, accent_ui = 0x2B778CFF, accent_soft = 0x213B3EFF,
-  accent_text = 0x102124FF, input_bg = 0x171D20FF,
-  green = 0x66CC66FF, red = 0xD46F6FFF, amber = 0x6ED6D4FF,
-  footer_bg = 0x00000026,
+  bg = 0x12141BFF, bg_elev = 0x1C1F29FF, card = 0x222632FF,
+  title_bg = 0x0C0D12FF, card_hover = 0x303645FF, prompt_bg = 0x2B303FFF,
+  border = 0xAAB8E026, border_str = 0xAAB8E047,
+  text = 0xF2F4FAFF, text_muted = 0xA9B2C7FF, text_faint = 0x8992AAFF,
+  accent = 0x73F0D1FF, accent_ui = 0x246C65FF, accent_soft = 0x1C393AFF,
+  accent_text = 0x0D1B20FF, input_bg = 0x1E222DFF,
+  green = 0x86E6A6FF, red = 0xFF848AFF, amber = 0xFFC578FF, footer_bg = 0x00000026,
 }
+local TK_DARK = setmetatable({
+  bg=0x19181BFF, card=0x2A292CFF, bg_elev=0x252326FF, input_bg=0x242326FF,
+  accent=0xFFBF69FF, accent_ui=0x895A28FF, accent_soft=0x433324FF, card_hover=0x393435FF,
+}, {__index=TK_CYAN})
 local TK_LILAC = setmetatable({
-  bg=0x21232EFF, card=0x2A2C39FF, bg_elev=0x2B2C39FF, input_bg=0x1A1B24FF,
-  border=0xB7ADED36, border_str=0xB7ADED60, accent=0xC0B4FFFF, accent_ui=0x6353A6FF,
+  bg=0x181720FF, card=0x292739FF, bg_elev=0x242330FF, input_bg=0x222031FF,
+  border=0xB7ADED36, border_str=0xB7ADED60, accent=0xC6ADFFFF, accent_ui=0x6353A6FF,
   accent_soft=0x38344FFF, card_hover=0x3D3B4DFF,
 }, {__index=TK_CYAN})
 local TK = TK_CYAN
@@ -136,9 +127,9 @@ local function push_theme(c)
   end
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowBorderSize(), 0)
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowPadding(), ui_size(16), ui_size(13))
-  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_FramePadding(), ui_size(9), ui_size(7))
+  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_FramePadding(), ui_size(10), ui_size(8))
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_ItemSpacing(), ui_size(6), ui_size(6))
-  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_FrameRounding(), 5)
+  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_FrameRounding(), ui_size(7))
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_GrabRounding(), 5)
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_ChildRounding(), 6)
   reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_PopupRounding(), 7)
@@ -365,21 +356,30 @@ end
 
 local function draw_hero(c)
   local w=r.ImGui_GetContentRegionAvail(c)
-  local h=u(32)
+  local h=u(38)
   local _,_,dl,x,y=surface(c,"brand",w-2*h,h)
-  icon(r,dl,'brand',x,y+u(3),u(25),TK.accent)
-  label(dl,FONT.inter_bold,18,x+u(34),y+h/2,TK.text,name)
-  if w>u(345) then
-    label(dl,FONT.mono_reg,10,x+u(34)+calc_text(c,FONT.inter_bold,18,name)+u(10),y+h/2+u(1),TK.text_muted,"v"..version)
+  local cy=y+h/2
+  local compact=w<u(355)
+  local logo=u(compact and 34 or 44)
+  icon(r,dl,'brand',x,cy-logo/2,logo,TK.accent)
+  local left=x+logo+u(12)
+  local size=compact and 16 or 20
+  label(dl,FONT.inter_bold,size,left,cy,TK.text,name)
+  if not compact then
+    local stamp='v'..version
+    local tx=left+calc_text(c,FONT.inter_bold,size,name)+u(12)
+    local sw=calc_text(c,FONT.mono_med,10,stamp)+u(14)
+    box(dl,tx,cy-u(9),sw,u(19),TK.card,nil,u(5))
+    label(dl,FONT.mono_med,10,tx+u(7),cy,TK.text_muted,stamp)
   end
   local function tool(id,symbol,tip)
     r.ImGui_SameLine(c,0,0)
     local hit,hover,list,tx,ty=surface(c,id,h,h)
+    box(list,tx+u(2),ty+u(2),h-u(4),h-u(4),hover and TK.card_hover or TK.input_bg,nil,u(9))
     if hover then
-      box(list,tx,ty,h,h,TK.card_hover)
       r.ImGui_SetTooltip(c,tip)
     end
-    icon(r,list,symbol,tx+u(6),ty+u(6),u(20),hover and TK.accent or TK.text_muted)
+    icon(r,list,symbol,tx+u(10),ty+u(10),u(18),hover and TK.accent or TK.text_muted)
     return hit
   end
   if tool("recent","history",t("Последние разделения этого аудио","Recent separations of this audio")) then
@@ -445,19 +445,70 @@ local function audition(stem,fraction)
   end
 end
 
+-- A channel keeps its colour across models, waveforms and the review screen.
+local channels={
+  drums=0xFF947EFF, bass=0xB49BFFFF, vocals=0x73E2DAFF, piano=0xF5C675FF,
+  ac_guitar=0x91C9FFFF, e_guitar=0xF69DCCFF, guitar=0x91C9FFFF, wind=0x87DFA3FF,
+  pitched_perc=0xFFA667FF, keys=0x92ACFFFF, sitar=0xE2B1F9FF, sfx=0x65D1F8FF,
+  strings=0xCBDE89FF, instrumental=0xAF9CFFFF, other=0xA8BBD3FF,
+}
+local function channel_color(key)
+  local color=channels[key] or TK.accent
+  return TK==TK_LIGHT and lerp_u32(color,0x0F193BFF,.47) or color
+end
+
+-- A diagram of one input branching into four outputs, only on the empty screen.
+local function signal_art(dl,x,cy,w)
+  local thin=math.max(1,settings.scale*1.6)
+  local fork=x+w*.29
+  local tip=x+w*.74
+  local function line(a,b,c,d,color)
+    r.ImGui_DrawList_AddLine(dl,a,b,c,d,color,thin)
+  end
+  for i,key in ipairs({'bass','sfx','vocals','piano'}) do
+    local color=channel_color(key)
+    local target=cy+u(16)*(i-2.5)
+    r.ImGui_DrawList_AddBezierCubic(dl,fork,cy,fork+w*.20,cy,tip-w*.20,target,tip,target,color,thin,18)
+    line(tip,target,x+w-u(4),target,color)
+    r.ImGui_DrawList_AddCircleFilled(dl,x+w-u(4),target,u(3),color,16)
+  end
+  line(x,cy,fork,cy,TK.accent)
+  for j,amplitude in ipairs({3,6,12,8,16,5,9,3}) do
+    local px=x+j*w*.03
+    line(px,cy-u(amplitude),px,cy+u(amplitude),TK.accent)
+  end
+  r.ImGui_DrawList_AddCircleFilled(dl,fork,cy,u(3),TK.text,16)
+end
+
+local function toggle(dl,right,cy,enabled,color)
+  local height,width=u(15),u(28)
+  local radius=height/2
+  local off=lerp_u32(TK.card,TK.text_muted,.22)
+  box(dl,right-width,cy-radius,width,height,enabled and color or off,nil,radius)
+  local x=enabled and right-radius or right-width+radius
+  r.ImGui_DrawList_AddCircleFilled(dl,x,cy,radius-u(2),enabled and TK.accent_text or TK.text_faint,18)
+end
+
 local function draw_source_card(c,compact)
   local binding=module.binding
   local source=binding and binding.source
   local w=r.ImGui_GetContentRegionAvail(c)
-  local h=u(source and (compact and 88 or 111) or 77)
+  local h=u(compact and 94 or 112)
   local hit,hover,dl,x,y=surface(c,"source",w,h)
-  box(dl,x,y,w,h,TK.input_bg,TK.border_str,u(8))
+  local canvas=lerp_u32(TK.bg,TK.input_bg,.63)
+  box(dl,x,y,w,h,canvas,TK.border_str,u(10))
   local pad,cy=u(12),y+u(22)
   if not source then
-    icon(r,dl,'wave',x+pad,y+h/2-u(14),u(28),TK.accent)
-    label(dl,FONT.inter_semi,13,x+u(52),y+h/2-u(9),TK.text,t("Выберите аудио в REAPER","Select audio in REAPER"))
-    label(dl,FONT.inter_reg,11,x+u(52),y+h/2+u(11),TK.text_muted,
-      fit(c,FONT.inter_reg,11,t("Один или несколько айтемов на дорожке","One or more items on one track"),w-u(58)))
+    local left=x+u(17)
+    local diagram=w>=u(355)
+    local artWidth=math.min(w*.36,u(196))
+    local room=w-u(34)-(diagram and (artWidth+u(14)) or 0)
+    if diagram then signal_art(dl,x+w-u(17)-artWidth,y+h/2,artWidth) end
+    label(dl,FONT.mono_med,10,left,y+h/2-u(25),TK.accent,t("ИСТОЧНИК","SOURCE"))
+    label(dl,FONT.inter_semi,compact and 14 or 16,left,y+h/2-u(2),TK.text,
+      fit(c,FONT.inter_semi,compact and 14 or 16,t("Выберите аудио в REAPER","Select audio in REAPER"),room))
+    label(dl,FONT.inter_reg,12,left,y+h/2+u(21),TK.text_muted,
+      fit(c,FONT.inter_reg,12,t("Один или несколько айтемов на дорожке","One or more items on one track"),room))
     if module.selection_issue then r.ImGui_TextWrapped(c,module.selection_issue) end
     return
   end
@@ -480,7 +531,12 @@ local function draw_source_card(c,compact)
   label(dl,FONT.mono_reg,11,right,cy,TK.text_muted,details)
   local left,top=x+pad,y+u(41)
   local width,height=w-pad*2,h-u(51)
-  for i=1,7 do box(dl,left+i*width/8,top,1,height,TK.border,nil,0) end
+  for i=1,7 do
+    local tick=left+i*width/8
+    box(dl,tick,top,1,height,TK.border,nil,0)
+    box(dl,tick,top,1,u(4),TK.text_faint,nil,0)
+  end
+  box(dl,left,top+height/2,width,1,TK.border,nil,0)
   local peaks=player:source(binding)
   if peaks then wave(dl,peaks,left,top,width,height,fraction,TK.accent) end
   if hover then
@@ -525,7 +581,7 @@ local function draw_model(c,compact)
   end
   local w=r.ImGui_GetContentRegionAvail(c)
   local gap=u(10)
-  local first=compact and w or math.floor((w-gap)*.46)
+  local first=compact and w or math.floor((w-gap)*.5)
   r.ImGui_BeginDisabled(c,module:busy() or module.storage.restart_required==true)
   local inline=not compact and id
   if id then
@@ -556,62 +612,63 @@ local function draw_model(c,compact)
   return id
 end
 
-local symbols={vocals="Voice",drums="Drums",bass="Bass",guitar="Guitars",piano="Keys",
-  other="wave",instrumental="stems",ac_guitar="Guitars",e_guitar="electric",keys="Synths",
-  wind="Brass",strings="Strings",pitched_perc="perc",sitar="sitar",sfx="fx"}
 local short={ac_guitar={"Акустика","Acoustic"},e_guitar={"Электро","Electric"},piano={"Пианино","Piano"},
   keys={"Клавиши","Keys"},pitched_perc={"Перкуссия","Percussion"},sfx={"Эффекты","Effects"}}
 local function stem_name(stem,abbrev)
   return t(table.unpack((abbrev and short[stem]) or backend.audio.composition_names[stem]))
 end
-local function tile(c,stem,w,checked,compact)
-  local h=u(compact and 33 or 67)
+local function channel(c,stem,index,w,checked,compact)
+  local h=u(compact and 31 or 38)
   local hit,hover,dl,x,y=surface(c,"stem_"..stem,w,h)
-  local fill=checked and TK.accent_soft or TK.card
-  if hover then fill=lerp_u32(fill,TK.accent,.13) end
-  box(dl,x,y,w,h,fill,checked and TK.accent or TK.border_str)
-  local color=checked and TK.accent or TK.text_muted
-  local text=stem_name(stem,true)
-  local font=checked and FONT.inter_semi or FONT.inter_reg
-  local size=12
-  local caption=fit(c,font,size,text,w-u(compact and 48 or 7))
-  local cx,cy=x+w/2,y+h/2
-  local left=compact and x+u(8) or cx-u(11)
-  icon(r,dl,symbols[stem],left,compact and cy-u(8) or y+u(10),u(compact and 16 or 22),color)
-  if checked then icon(r,dl,"check",x+w-u(17),compact and cy-u(5) or y+u(5),u(11),color) end
-  label(dl,font,size,compact and x+u(30) or cx-calc_text(c,font,size,caption)/2,
-    compact and cy or y+u(47),checked and TK.text or TK.text_muted,caption)
-  if hover then r.ImGui_SetTooltip(c,stem_name(stem)) end
+  local cy=y+h/2
+  local tone=channel_color(stem)
+  local ink=checked and tone or TK.text_faint
+  local fill=hover and lerp_u32(TK.card,tone,.14) or checked and TK.input_bg or TK.bg
+  box(dl,x,y,w,h,fill,not checked and TK.border or nil,u(6))
+  label(dl,FONT.mono_med,11,x+u(12),cy,ink,string.format("%02d",index))
+  box(dl,x+u(34),cy-u(7),1,u(14),TK.border_str,nil,0)
+  local left=x+u(45)
+  local avail=w-u(94)
+  local full=stem_name(stem)
+  local text=calc_text(c,FONT.inter_reg,13,full)<=avail and full or stem_name(stem,true)
+  label(dl,FONT.inter_reg,13,left,cy,checked and TK.text or TK.text_muted,fit(c,FONT.inter_reg,13,text,avail))
+  toggle(dl,x+w-u(11),cy,checked,tone)
+  if hover and text~=full then r.ImGui_SetTooltip(c,full) end
   return hit
 end
 
-local function result_row(c,stem,w,checked)
+local function result_row(c,stem,index,w,checked)
   local h=u(39)
   local hit,hover,dl,x,y=surface(c,"result_"..stem.name,w,h)
   local cy=y+h/2
-  local tint=checked and TK.accent or TK.text_muted
-  box(dl,x,y,w,h,hover and TK.card_hover or checked and TK.card or TK.input_bg,TK.border_str)
-  local tx=x+u(10)
-  box(dl,tx,cy-u(8),u(16),u(16),checked and TK.accent or nil,checked and TK.accent or TK.text_faint,u(4))
-  if checked then icon(r,dl,"check",tx+u(1),cy-u(7),u(14),TK.accent_text) end
+  local tone=channel_color(stem.name)
+  local tint=checked and tone or TK.text_faint
+  box(dl,x,y,w,h,hover and TK.card_hover or TK.input_bg,nil,u(6))
   local player=module.preview
   local active=player.playing==stem
   local allowed=player.can_play and (r.GetPlayState()&5)==0
-  local edge=x+w-u(10)
-  local width=math.max(u(36),math.floor(w*.33))
+  local right=x+w-u(11)
+  toggle(dl,right,cy,checked,tone)
+  local edge=right-u(42)
+  local width=math.max(u(38),math.floor(w*.32))
   local wx=edge-width
-  local px=wx-u(17)
+  local px=wx-u(19)
   if player.can_play then play_icon(dl,px,cy,active,allowed) end
-  if w>u(335) then icon(r,dl,symbols[stem.name],x+u(36),cy-u(9),u(18),tint) end
-  local start=x+u(w>u(335) and 63 or 36)
+  local start=x+u(11)
+  if w>u(335) then
+    label(dl,FONT.mono_med,11,start,cy,tint,string.format("%02d",index))
+    box(dl,start+u(23),cy-u(7),1,u(14),TK.border_str,nil,0)
+    start=start+u(34)
+  end
   local text=stem_name(stem.name)
-  label(dl,FONT.inter_reg,13,start,cy,checked and TK.text or TK.text_muted,
-    fit(c,FONT.inter_reg,13,text,(player.can_play and px-u(15) or wx-u(6))-start))
+  local room=(player.can_play and px-u(15) or wx-u(6))-start
+  local caption=calc_text(c,FONT.inter_reg,13,text)<=room and text or stem_name(stem.name,true)
+  label(dl,FONT.inter_reg,13,start,cy,checked and TK.text or TK.text_muted,fit(c,FONT.inter_reg,13,caption,room))
   if stem.complete then wave(dl,stem.peaks,wx,cy-u(12),width,u(24),player.position,tint)
   else box(dl,wx,cy,width,1,TK.border_str,nil,0) end
   if hover then
     local mx=r.ImGui_GetMousePos(c)
-    if player.can_play and mx>=px-u(14) then
+    if player.can_play and mx>=px-u(14) and mx<=edge then
       local seek=mx>=wx and math.min(.999,(mx-wx)/width) or nil
       r.ImGui_SetTooltip(c,allowed and (text.."  ·  "..(seek and fmt(seek*module.review.seconds) or
         (active and t("Остановить","Stop") or t("Прослушать","Listen")))) or t("Остановите транспорт REAPER","Stop the REAPER transport"))
@@ -639,20 +696,24 @@ local function draw_outputs(c,model,marked,compact)
   end
   local locked=module:busy() and not module.review
   local w=r.ImGui_GetContentRegionAvail(c)
-  local h=u(28)
+  local h=u(32)
   local link=n==total and t("Снять все","Clear all") or t("Выбрать все","Select all")
   local lw=calc_text(c,FONT.inter_semi,12,link)+u(10)
   local expand=settings.outputs_section_open~=false or module.review~=nil
   local clicked,_,dl,x,y=surface(c,"tracks",w-lw,h)
-  local title=compact and t("Стемы","Stems") or module.review and t("Стемы для вставки","Stems to insert") or t("Дорожки для вставки","Tracks to import")
+  local title=module.review and t("Результат","Results") or t("Стемы","Stems")
   if not module.review then
-    icon(r,dl,expand and "down" or "next",x,y+u(6),u(15),TK.text_muted)
+    icon(r,dl,expand and "down" or "next",x,y+u(9),u(15),TK.text_muted)
     if clicked then settings.outputs_section_open=not expand;save("outputs_section_open",expand and "0" or "1") end
   end
   local stats=n.." / "..total
-  local right=x+w-lw-u(9)-calc_text(c,FONT.mono_reg,11,stats)
-  label(dl,FONT.inter_semi,13,x+(module.review and 0 or u(19)),y+h/2,TK.text,fit(c,FONT.inter_semi,13,title,right-x-u(21)))
-  label(dl,FONT.mono_reg,11,right,y+h/2,TK.text_muted,stats)
+  local start=x+(module.review and 0 or u(19))
+  local sw=calc_text(c,FONT.mono_med,10,stats)+u(14)
+  local caption=fit(c,FONT.inter_semi,14,title,x+w-lw-start-sw-u(12))
+  local badge=start+calc_text(c,FONT.inter_semi,14,caption)+u(9)
+  label(dl,FONT.inter_semi,14,start,y+h/2,TK.text,caption)
+  box(dl,badge,y+h/2-u(10),sw,u(20),TK.accent_soft,nil,u(10))
+  label(dl,FONT.mono_med,10,badge+u(7),y+h/2,TK.accent,stats)
   r.ImGui_SameLine(c,0,0)
   r.ImGui_BeginDisabled(c,locked)
   local hit,hover=surface(c,"select_all",lw,h)
@@ -664,20 +725,19 @@ local function draw_outputs(c,model,marked,compact)
   if expand then
     if module.review then
       if not module.preview.can_play then muted_text(c,t("Для прослушивания стемов нужно расширение SWS.","Install SWS to audition stems."),true) end
-      for _,stem in ipairs(module.review.stems) do
-        if result_row(c,stem,w,marked[stem.name]~=false) then
+      for i,stem in ipairs(module.review.stems) do
+        if result_row(c,stem,i,w,marked[stem.name]~=false) then
           marked[stem.name]=marked[stem.name]==false
           persist()
         end
       end
     else
-      local cols=math.min(total,compact and (w<u(235) and 1 or 2) or 4)
-      if total==6 and not compact then cols=3 end
-      local gap=u(6)
+      local cols=compact and 1 or 2
+      local gap=u(10)
       local tw=(w-gap*(cols-1))/cols
       for i,stem in ipairs(names) do
         if (i-1)%cols~=0 then r.ImGui_SameLine(c,0,gap) end
-        if tile(c,stem,tw,marked[stem]~=false,compact) and not locked then
+        if channel(c,stem,i,tw,marked[stem]~=false,compact) and not locked then
           marked[stem]=marked[stem]==false
           persist()
         end
@@ -689,6 +749,7 @@ local function draw_outputs(c,model,marked,compact)
 end
 
 local function draw_placement(c)
+  r.ImGui_Dummy(c,1,u(1))
   r.ImGui_Separator(c)
   r.ImGui_BeginDisabled(c,module:busy() and not module.review)
   local width=r.ImGui_GetContentRegionAvail(c)
@@ -696,7 +757,7 @@ local function draw_placement(c)
   local w=math.min(width,math.max(calc_text(c,FONT.inter_reg,13,a),calc_text(c,FONT.inter_reg,13,b))+u(46))
   if width>w+u(100) then
     r.ImGui_AlignTextToFramePadding(c)
-    muted_text(c,t("Размещение","Placement"),false)
+    r.ImGui_TextColored(c,TK.text_muted,t("Размещение","Placement"))
     r.ImGui_SameLine(c,0,math.max(1,width-w-r.ImGui_GetItemRectSize(c)-1))
   else w=width end
   r.ImGui_SetNextItemWidth(c,w)
@@ -710,8 +771,13 @@ local function draw_placement(c)
     r.ImGui_EndCombo(c)
   end
   if not module.review then
-    local changed,enabled=r.ImGui_Checkbox(c,t("Просмотр перед вставкой","Review before inserting"),module.review_enabled)
-    if changed then module.review_enabled=enabled;module:save_settings() end
+    local h=u(26)
+    local hit,hover,dl,x,y=surface(c,"review_enabled",width,h)
+    local caption=t("Просмотр перед вставкой","Review before inserting")
+    local enabled=module.review_enabled
+    label(dl,FONT.inter_reg,13,x,y+h/2,hover and TK.text or TK.text_muted,fit(c,FONT.inter_reg,13,caption,width-u(44)))
+    toggle(dl,x+width-u(11),y+h/2,enabled,TK.accent)
+    if hit then module.review_enabled=not enabled;module:save_settings() end
   end
   r.ImGui_EndDisabled(c)
 end
@@ -772,7 +838,7 @@ local function draw_actions(c,model,marked,count)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_ButtonHovered(),lerp_u32(TK.accent,TK.text,.15))
     r.ImGui_PushStyleColor(c,r.ImGui_Col_ButtonActive(),lerp_u32(TK.accent,TK.bg,.18))
     r.ImGui_PushStyleColor(c,r.ImGui_Col_Text(),TK.accent_text)
-    local font=push_font(c,FONT.inter_semi,14)
+    local font=push_font(c,FONT.inter_bold,14)
     local go=r.ImGui_Button(c,text,bw,u(43))
     pop_font(c,font)
     r.ImGui_PopStyleColor(c,4)
@@ -785,7 +851,7 @@ local function draw_actions(c,model,marked,count)
       end)
     end
   end
-  r.ImGui_Separator(c)
+  r.ImGui_Dummy(c,1,1)
   local x,y=r.ImGui_GetCursorScreenPos(c)
   local dl=r.ImGui_GetWindowDrawList(c)
   local cy=y+u(9)
@@ -921,7 +987,7 @@ end
 -- a floating docker. Query the work area at the centre of the settings button.
 local function settings_work_area(c)
   if r.my_getViewport and r.ImGui_PointConvertNative then
-    local x,y=r.ImGui_PointConvertNative(c,settings_anchor_x-u(16),settings_anchor_y-u(16),true)
+    local x,y=r.ImGui_PointConvertNative(c,settings_anchor_x-u(19),settings_anchor_y-u(19),true)
     x,y=math.floor(x),math.floor(y)
     local l,top,right,bottom=r.my_getViewport(0,0,0,0,x,y,x+1,y+1,true)
     if l and right>l+2 and bottom>top+2 then
@@ -1044,12 +1110,12 @@ local function draw(c)
   local vw,vh=r.ImGui_Viewport_GetWorkSize(viewport)
   local first=r.ImGui_Cond_FirstUseEver()
   r.ImGui_SetNextWindowPos(c,vx+vw/2,vy+vh/2,first,.5,.5)
-  r.ImGui_SetNextWindowSize(c,u(504),math.min(vh-40,u(724)),first)
+  r.ImGui_SetNextWindowSize(c,u(548),math.min(vh-40,u(786)),first)
   r.ImGui_SetNextWindowSizeConstraints(c,u(296),u(285),math.max(vw,u(296)),math.max(vh,u(285)))
   local visible,open=r.ImGui_Begin(c,name,true,r.ImGui_WindowFlags_NoNavInputs())
   if visible then
     draw_hero(c)
-    r.ImGui_Separator(c)
+    r.ImGui_Dummy(c,1,u(1))
     local w,h=r.ImGui_GetContentRegionAvail(c)
     local model,marked,count=nil,{},0
     local bottom=module:busy() and not module.review and u(99) or u(87)

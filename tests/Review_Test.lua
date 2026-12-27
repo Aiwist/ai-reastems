@@ -45,8 +45,11 @@ local r=setmetatable({
   ImGui_InvisibleButton=function(_,id,width,h)
     assert(width>0 and h>0)
     calls[id]=h
+    calls[id..'_width']=width
     return click==id
   end,
+  ImGui_DrawList_PathFillConcave=function()calls.aw=(calls.aw or 0)+1 end,
+  ImGui_DrawList_AddBezierCubic=function()calls.lines=(calls.lines or 0)+1 end,
   ImGui_Button=function(_,id)
     calls[id]=true
     return click and id:sub(-#click)==click
@@ -67,10 +70,11 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01"}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.5.1",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.6.0",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
+  assert(calls.aw==2,'The AW mark must keep both SVG contours')
 end
 local n=0
 for _,id in ipairs(backend.models.order) do
@@ -85,8 +89,10 @@ for _,id in ipairs(backend.models.order) do
           w=width*scale
           draw()
           for _,k in ipairs(m:stem_names(id))do
-            local tileHeight=assert(calls['##stem_'..k])/scale
-            assert((tileHeight<45)==(width<411))
+            local rowHeight=assert(calls['##stem_'..k])/scale
+            assert(math.abs(rowHeight-(width<411 and 31 or 38))<1)
+            local rowWidth=calls['##stem_'..k..'_width']
+            assert(math.abs(rowWidth-(width<411 and w or (w-10*scale)/2))<1)
           end
           n=n+1
         end
@@ -95,6 +101,21 @@ for _,id in ipairs(backend.models.order) do
   end
 end
 print(n,'responsive picker layouts OK')
+local binding=m.binding
+m.binding=nil
+draw()
+assert(calls.lines==4)
+m.binding=binding
+draw('##tracks')
+draw()
+assert(not calls['##stem_vocals'])
+draw('##tracks')
+draw()
+assert(calls['##stem_vocals'])
+draw('##review_enabled')
+assert(not m.review_enabled)
+draw('##review_enabled')
+assert(m.review_enabled)
 -- Test the actual ImGui placement commands, including a detached dock on a
 -- high-DPI monitor above or left of the primary screen.
 local function test_settings()
@@ -102,7 +123,7 @@ local function test_settings()
   local initial=r.ImGui_GetCursorScreenPos
   local result
   r.ImGui_IsPopupOpen=function(_,id)return opened and id=='settings_popup' end
-  r.ImGui_GetCursorScreenPos=function() return anchorX-w,anchorY-math.floor(32*settings.scale+.5) end
+  r.ImGui_GetCursorScreenPos=function() return anchorX-w,anchorY-math.floor(38*settings.scale+.5) end
   r.ImGui_PointConvertNative=function(_,x,y,to_native)
     local f=to_native and dpi or 1/dpi
     return x*f,y*f
