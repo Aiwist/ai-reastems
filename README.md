@@ -63,6 +63,10 @@ when available. The weights have no stated license in the model repository.
   The six kit pieces replace the combined drums track. Select the pieces and
   other instruments to keep. Leave the switch off for the original mix stems.
 
+REAPER groups the selected kit pieces in a new track folder called `drums`.
+The folder has no audio item of its own. Other instruments stay outside it.
+If no kit pieces are selected, the script skips the folder.
+
 The stages cache their results separately. The shared audio.cpp build and its
 GPU settings stay in place.
 
@@ -90,7 +94,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.7.0_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.7.1_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.

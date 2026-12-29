@@ -113,20 +113,33 @@ function M.build_peaks(r,path,yield_fn,progress)
   local ok,problem=pcall(M.build_source_peaks,r,pcm,yield_fn,progress)
   r.PCM_Source_Destroy(pcm);assert(ok,problem)
 end
-function M.insert_stems(r,project,track,source,files,at_end)
-  local created={};local began=false
+function M.insert_stems(r,project,track,source,files,at_end,kit_stems)
+  -- Group only the selected DrumSep outputs. A normal mix's drums WAV stays a leaf.
+  local kit,normal,pieces={},{},{}
+  for _,name in ipairs(kit_stems or {}) do kit[name]=true end
+  for _,file in ipairs(files) do
+    local group=kit[file.name] and pieces or normal
+    group[#group+1]=file
+  end
+  local created,folder={},nil
+  local began=false
   r.PreventUIRefresh(1)
   local ok,problem=xpcall(function()
     r.Undo_BeginBlock2(project);began=true
     local index=at_end and r.CountTracks(project) or math.floor(r.GetMediaTrackInfo_Value(track,'IP_TRACKNUMBER'))
-    for i,file in ipairs(files)do
+    local function new_track(title)
       local before=r.CountTracks(project)
-      r.InsertTrackAtIndex(index+i-1,true)
+      local at=index+#created
+      r.InsertTrackAtIndex(at,true)
       assert(r.CountTracks(project)==before+1,'REAPER не создал дорожку стема.')
-      local target=assert(r.GetTrack(project,index+i-1))
+      local target=assert(r.GetTrack(project,at))
       created[#created+1]=target
+      assert(r.GetSetMediaTrackInfo_String(target,'P_NAME',title,true),'Не удалось назвать дорожку стема.')
+      return target
+    end
+    local function add_stem(file)
       local title=M.track_name(file.name)
-      r.GetSetMediaTrackInfo_String(target,'P_NAME',title,true)
+      local target=new_track(title)
       local item=assert(r.AddMediaItemToTrack(target));r.SetMediaItemInfo_Value(item,'D_POSITION',source.position);r.SetMediaItemInfo_Value(item,'D_LENGTH',source.duration)
       r.SetMediaItemInfo_Value(item,'D_FADEINLEN',0);r.SetMediaItemInfo_Value(item,'D_FADEOUTLEN',0)
       local take=assert(r.AddTakeToMediaItem(item));local pcm=assert(r.PCM_Source_CreateFromFile(file.path),'Не удалось открыть сохранённый стем.')
@@ -137,10 +150,21 @@ function M.insert_stems(r,project,track,source,files,at_end)
       r.GetSetMediaItemTakeInfo_String(take,'P_NAME',title,true)
       r.UpdateItemInProject(item)
     end
+    for _,file in ipairs(normal) do add_stem(file) end
+    if #pieces>0 then
+      folder=new_track('drums')
+      for _,file in ipairs(pieces) do add_stem(file) end
+      -- Commit the folder boundary only after every WAV is attached.
+      assert(r.SetMediaTrackInfo_Value(folder,'I_FOLDERDEPTH',1),'Не удалось создать папку drums.')
+      assert(r.SetMediaTrackInfo_Value(created[#created],'I_FOLDERDEPTH',-1),'Не удалось закрыть папку drums.')
+    end
   end,debug.traceback)
-  if not ok then for i=#created,1,-1 do pcall(r.DeleteTrack,created[i])end end
+  if not ok then
+    if folder then pcall(r.SetMediaTrackInfo_Value,folder,'I_FOLDERDEPTH',0) end
+    for i=#created,1,-1 do pcall(r.DeleteTrack,created[i]) end
+  end
   if began then pcall(r.Undo_EndBlock2,project,'Ai ReaStems: разделить на стемы',-1)end
   pcall(r.PreventUIRefresh,-1);pcall(r.TrackList_AdjustWindows,false);pcall(r.UpdateArrange)
-  assert(ok,problem);return created
+  assert(ok,problem);return created,folder
 end
 return M

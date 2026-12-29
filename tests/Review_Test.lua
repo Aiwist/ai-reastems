@@ -70,7 +70,7 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01"}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.7.0",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.7.1",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
@@ -236,12 +236,16 @@ m.audio.media_folder=function()return 'unused' end
 r.RecursiveCreateDirectory=function()end
 m.audio.trim=function(_,_,_,_,yield)yield()end
 m.audio.build_peaks=function()end
-m.audio.insert_stems=function(_,_,_,_,files,last)inserted=files;assert(last==m.at_end) end
+local imported_kit
+m.audio.insert_stems=function(_,_,_,_,files,last,kit)
+  inserted,imported_kit=files,kit
+  assert(last==m.at_end)
+end
 m.at_end=true
 draw('##insert')
 assert(m.phase=='importing')
 m:tick()
-assert(#inserted==2 and inserted[1].name=='drums' and inserted[2].name=='bass')
+assert(not imported_kit and #inserted==2 and inserted[1].name=='drums' and inserted[2].name=='bass')
 assert(not m:busy() and not m.review)
 m.review_enabled=false
 m.choices={bass=true}
@@ -271,6 +275,7 @@ if not real then
   draw('##result_hh')
   draw('##insert')
   m:tick()
+  assert(imported_kit==m:stem_names('mdx23c_drumsep'))
   assert(#inserted==1 and inserted[1].name=='hh' and inserted[1].path:match('hi%-hat.wav$'))
 end
 m:revisit(m.history[1])

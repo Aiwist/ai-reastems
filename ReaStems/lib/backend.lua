@@ -387,10 +387,13 @@ return function(r, directory, section)
       end
       guard()
       assert(#files == expected and expected > 0, 'Движок не вернул все выбранные стемы.')
-      Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files, self.at_end)
+      local kit_stems = (result.model == kit or result.split_kit) and catalog.models[kit].stems
+      local _, folder = Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files, self.at_end, kit_stems)
       self.pending_wavs = nil
-      self.progress, self.message = 1, 'Создано аудиодорожек: ' .. #files ..
-        (result.cached and ' · кэш' or '') .. ' · ' .. (result.backend or ''):upper() ..
+      local english = self.language == 'en'
+      self.progress, self.message = 1, (english and 'Audio tracks created: ' or 'Создано аудиодорожек: ') .. #files ..
+        (folder and (english and ' · drums folder' or ' · папка drums') or '') ..
+        (result.cached and (english and ' · cached' or ' · кэш') or '') .. ' · ' .. (result.backend or ''):upper() ..
         (result.kit_backend and ' + ' .. result.kit_backend:upper() or '')
     end)
   end
