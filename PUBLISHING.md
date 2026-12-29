@@ -3,14 +3,14 @@
 - Репозиторий проекта — `Aiwist/ai-reastems`.
 - Короткое описание — «Локальное разделение аудио на стемы в REAPER на базе audio.cpp и stems.cpp».
 - Ветка репозитория по умолчанию — `main`. В ней находятся README и два скриншота в `Media/screenshots/`.
-- Тег GitHub Release — `v0.8.0`. Заголовок — **Ai ReaStems 0.8.0**. Текст — из
+- Тег GitHub Release — `v0.9.0`. Заголовок — **Ai ReaStems 0.9.0**. Текст — из
   [RELEASE_NOTES.md](RELEASE_NOTES.md).
-- В **Release assets** приложите `Ai_ReaStems_Setup_0.8.0_Windows.zip`
-  и `Ai_ReaStems_Setup_0.8.0_Windows.zip.sha256` из `D:\!Release`.
+- В **Release assets** приложите `Ai_ReaStems_Setup_0.9.0_Windows.zip`
+  и `Ai_ReaStems_Setup_0.9.0_Windows.zip.sha256` из `D:\!Release`.
 
 После публикации тега, ZIP и контрольной суммы проверьте доступность файлов
 по ссылкам из `index.xml`. Затем опубликуйте подготовленный коммит общего
-индекса `Aiwist/ai-scripts` с добавленной версией 0.8.0. Предыдущий выпуск
+индекса `Aiwist/ai-scripts` с добавленной версией 0.9.0. Предыдущий выпуск
 доступен в общем индексе.
 
 Содержимое репозитория включает исходники и зависимые файлы для сборки

@@ -3,7 +3,7 @@ local here=debug.getinfo(1,'S').source:sub(2):match('^(.*)[/\\]')
 return function(reaper, backend, settings, name, version, save)
 local FONT = {}
 local module = backend.module
-local settings_anchor_x, settings_anchor_y
+local settings_page
 local folder_drafts = {}
 local installed_engines
 local function ui_size(size)
@@ -226,7 +226,7 @@ local function draw_device(c)
 end
 
 local function draw_engine_settings(c)
-  if not reaper.ImGui_CollapsingHeader(c, ui_text("Движок разделения аудио · audio.cpp", "Stem separation engine · audio.cpp")) then return end
+  if not reaper.ImGui_CollapsingHeader(c, ui_text("audio.cpp · Аудио", "audio.cpp · Audio")) then return end
   local engine, ready = module:engine()
   if not draft or revision ~= module.engine_revision then
     revision, draft, build, release, installed_engines = module.engine_revision, module:device(), nil, nil, nil
@@ -270,10 +270,6 @@ local function draw_engine_settings(c)
   local caption = update and ui_text("Установить ","Install ") .. build_label(update) or
     ui_text("Установить / обновить audio.cpp", "Install / update audio.cpp")
   if button(caption,caption) then request("install", {variant=draft,version=update and update.version}) end
-  if module.message and module.last_action=="engine" then
-    reaper.ImGui_TextColored(c, module.error and TK.red or TK.text_muted, ui_text("Состояние", "Status"))
-    muted_text(c, module.message, true)
-  end
   if reaper.ImGui_TreeNode(c, ui_text("Версии audio.cpp", "audio.cpp versions")) then
     if button("Получить список выпусков","Fetch stable releases") then release = nil; request("list") end
     if module.releases and #module.releases > 0 then
@@ -322,12 +318,11 @@ local function draw_engine_settings(c)
     reaper.ImGui_TextWrapped(c, log_text)
     reaper.ImGui_TreePop(c)
   else log_text=nil end
-  return true
 end
 
 local drum_log
 local function draw_drum_settings(c)
-  if not reaper.ImGui_CollapsingHeader(c, ui_text("Движок разделения барабанов · stems.cpp", "Drum separation engine · stems.cpp")) then return end
+  if not reaper.ImGui_CollapsingHeader(c, ui_text("stems.cpp · Барабаны", "stems.cpp · Drums")) then return end
   local ready = module.kit_runtime_ready
   if ready then
     reaper.ImGui_TextColored(c, TK.green, "stems.cpp " .. module.drum_spec.version .. " · Vulkan / CPU")
@@ -355,9 +350,6 @@ local function draw_drum_settings(c)
     button("rollback", "Вернуть версию " .. module.drum_previous, "Restore version " .. module.drum_previous)
   end
   reaper.ImGui_EndDisabled(c)
-  if module.message and module.last_action=="drum_engine" then
-    muted_text(c, module.message, true)
-  end
   if reaper.ImGui_TreeNode(c, ui_text("Журнал stems.cpp", "stems.cpp log")) then
     if reaper.ImGui_Button(c, ui_text("Обновить журнал","Refresh log") .. "##drum_log", -1, ui_size(29)) or not drum_log then
       drum_log = module:drum_log() or "—"
@@ -365,7 +357,6 @@ local function draw_drum_settings(c)
     reaper.ImGui_TextWrapped(c, drum_log)
     reaper.ImGui_TreePop(c)
   else drum_log = nil end
-  return true
 end
 
 local icon = dofile(here .. '/ui_vectors.lua')
@@ -416,21 +407,23 @@ local function draw_hero(c)
     box(dl,tx,cy-u(9),sw,u(19),TK.card,nil,u(5))
     label(dl,FONT.mono_med,10,tx+u(7),cy,TK.text_muted,stamp)
   end
-  local function tool(id,symbol,tip)
+  local function tool(id,symbol,tip,active)
     r.ImGui_SameLine(c,0,0)
     local hit,hover,list,tx,ty=surface(c,id,h,h)
-    box(list,tx+u(2),ty+u(2),h-u(4),h-u(4),hover and TK.card_hover or TK.input_bg,nil,u(9))
+    box(list,tx+u(2),ty+u(2),h-u(4),h-u(4),active and TK.accent_soft or hover and TK.card_hover or TK.input_bg,nil,u(9))
     if hover then
       r.ImGui_SetTooltip(c,tip)
     end
-    icon(r,list,symbol,tx+u(10),ty+u(10),u(18),hover and TK.accent or TK.text_muted)
+    icon(r,list,symbol,tx+u(10),ty+u(10),u(18),(hover or active) and TK.accent or TK.text_muted)
     return hit
   end
   if tool("recent","history",t("Последние разделения этого аудио","Recent separations of this audio")) then
     r.ImGui_OpenPopup(c,"recent_results")
   end
-  if tool("settings_gear","gear",t("Настройки","Settings").." · v"..version) then r.ImGui_OpenPopup(c,"settings_popup") end
-  settings_anchor_x,settings_anchor_y=x+w,y+h
+  local tip=settings_page and t("Закрыть настройки","Close settings") or t("Настройки","Settings")
+  if tool("settings_gear","gear",tip.." · v"..version,settings_page) then
+    if settings_page then settings_page=nil else settings_page="home" end
+  end
   if r.ImGui_BeginPopup(c,"recent_results") then
     r.ImGui_TextColored(c,TK.accent,t("Результаты для выделенного аудио","Results for selected audio"))
     local n=0
@@ -440,7 +433,7 @@ local function draw_hero(c)
         n=n+1
         local text=entry.time.."    "..model_label(entry.model).."    "..#entry.stems.."##again"..i
         r.ImGui_BeginDisabled(c,module:busy() or module.storage.restart_required==true)
-        if r.ImGui_Selectable(c,text,false) then action(function() module:revisit(entry) end) end
+        if r.ImGui_Selectable(c,text,false) then action(function() module:revisit(entry); settings_page=nil end) end
         r.ImGui_EndDisabled(c)
       end
     end
@@ -505,23 +498,31 @@ end
 
 -- A diagram of one input branching into four outputs, only on the empty screen.
 local function signal_art(dl,x,cy,w)
-  local thin=math.max(1,settings.scale*1.6)
-  local fork=x+w*.29
-  local tip=x+w*.74
-  local function line(a,b,c,d,color)
-    r.ImGui_DrawList_AddLine(dl,a,b,c,d,color,thin)
+  local thin=u(1.75)
+  local function snap(value)
+    return math.floor(value-thin*.5+.5)+thin*.5
   end
+  cy=snap(cy)
+  local fork,tip,finish=snap(x+w*.29),snap(x+w*.74),snap(x+w-u(4))
+  -- Stroke each curve and its straight end as one path. AddLine applies
+  -- a half-pixel offset which would shift the straight part at the join.
   for i,key in ipairs({'bass','sfx','vocals','piano'}) do
     local color=channel_color(key)
-    local target=cy+u(16)*(i-2.5)
-    r.ImGui_DrawList_AddBezierCubic(dl,fork,cy,fork+w*.20,cy,tip-w*.20,target,tip,target,color,thin,18)
-    line(tip,target,x+w-u(4),target,color)
-    r.ImGui_DrawList_AddCircleFilled(dl,x+w-u(4),target,u(3),color,16)
+    local target=snap(cy+u(16)*(i-2.5))
+    r.ImGui_DrawList_PathLineTo(dl,fork,cy)
+    r.ImGui_DrawList_PathBezierCubicCurveTo(dl,fork+w*.20,cy,tip-w*.20,target,tip,target,32)
+    r.ImGui_DrawList_PathLineTo(dl,finish,target)
+    r.ImGui_DrawList_PathStroke(dl,color,0,thin)
+    r.ImGui_DrawList_AddCircleFilled(dl,finish,target,u(3),color,16)
   end
-  line(x,cy,fork,cy,TK.accent)
+  r.ImGui_DrawList_PathLineTo(dl,snap(x),cy)
+  r.ImGui_DrawList_PathLineTo(dl,fork,cy)
+  r.ImGui_DrawList_PathStroke(dl,TK.accent,0,thin)
   for j,amplitude in ipairs({3,6,12,8,16,5,9,3}) do
-    local px=x+j*w*.03
-    line(px,cy-u(amplitude),px,cy+u(amplitude),TK.accent)
+    local px=snap(x+j*w*.03)
+    r.ImGui_DrawList_PathLineTo(dl,px,cy-u(amplitude))
+    r.ImGui_DrawList_PathLineTo(dl,px,cy+u(amplitude))
+    r.ImGui_DrawList_PathStroke(dl,TK.accent,0,thin)
   end
   r.ImGui_DrawList_AddCircleFilled(dl,fork,cy,u(3),TK.text,16)
 end
@@ -650,7 +651,7 @@ local function draw_model(c,compact)
       r.ImGui_EndCombo(c)
     end
   else
-    muted_text(c,t("Установите модель в настройках.","Install a model in Settings."),true)
+    muted_text(c,t("Установите модель в разделе «Настройки → Модели».","Install a model in Settings → Models."),true)
   end
   if inline then r.ImGui_SameLine(c,first+gap,0)
   else muted_text(c,t("Устройство","Device"),false) end
@@ -874,6 +875,31 @@ local function draw_messages(c)
   end
 end
 
+local function draw_progress(c,width)
+  local progress=math.max(0,math.min(1,module.progress or 0))
+  local caption=string.format("%d%%",math.floor(progress*100+.5))
+  if module.job and module.job.action=="separate" then
+    local elapsed=math.max(0,math.floor(r.time_precise()-module.job.started))
+    if module.indeterminate then
+      progress=-1-(r.time_precise()%1)
+      caption=t("Обработка","Processing")
+    elseif module.windows_total then
+      caption=caption..string.format(t("  ·  Блоки %d/%d","  ·  Blocks %d/%d"),module.windows_done,module.windows_total)
+    end
+    caption=caption..string.format("  ·  %02d:%02d",elapsed//60,elapsed%60)
+  end
+  r.ImGui_ProgressBar(c,progress,-1,u(23),caption)
+  r.ImGui_BeginDisabled(c,module.cancel_requested==true)
+  if r.ImGui_Button(c,t("Стоп","Stop"),u(64),u(25)) then action(function() module:cancel() end) end
+  r.ImGui_EndDisabled(c)
+  if module.message then
+    r.ImGui_SameLine(c)
+    r.ImGui_AlignTextToFramePadding(c)
+    muted_text(c,fit(c,FONT.inter_reg,11,module.message,width-u(76)),false)
+    if r.ImGui_IsItemHovered(c) then r.ImGui_SetTooltip(c,module.message) end
+  end
+end
+
 local function draw_actions(c,model,marked,count)
   local direct=model==kit_id
   local engine,ready=module:engine()
@@ -883,28 +909,7 @@ local function draw_actions(c,model,marked,count)
   local blocked=module.storage.restart_required==true
   local width=r.ImGui_GetContentRegionAvail(c)
   if processing then
-    local progress=math.max(0,math.min(1,module.progress or 0))
-    local caption=string.format("%d%%",math.floor(progress*100+.5))
-    if module.job and module.job.action=="separate" then
-      local elapsed=math.max(0,math.floor(r.time_precise()-module.job.started))
-      if module.indeterminate then
-        progress=-1-(r.time_precise()%1)
-        caption=t("Обработка","Processing")
-      elseif module.windows_total then
-        caption=caption..string.format(t("  ·  Блоки %d/%d","  ·  Blocks %d/%d"),module.windows_done,module.windows_total)
-      end
-      caption=caption..string.format("  ·  %02d:%02d",elapsed//60,elapsed%60)
-    end
-    r.ImGui_ProgressBar(c,progress,-1,u(23),caption)
-    r.ImGui_BeginDisabled(c,module.cancel_requested==true)
-    if r.ImGui_Button(c,t("Стоп","Stop"),u(64),u(25)) then action(function() module:cancel() end) end
-    r.ImGui_EndDisabled(c)
-    if module.message then
-      r.ImGui_SameLine(c)
-      r.ImGui_AlignTextToFramePadding(c)
-      muted_text(c,fit(c,FONT.inter_reg,11,module.message,width-u(76)),false)
-      if r.ImGui_IsItemHovered(c) then r.ImGui_SetTooltip(c,module.message) end
-    end
+    draw_progress(c,width)
   else
     local bw=width
     if reviewing then
@@ -962,15 +967,16 @@ local function draw_actions(c,model,marked,count)
 end
 
 local function draw_settings_models(c)
-  mono_text(c, TK.text_faint, ui_text("МОДЕЛИ", "MODELS"))
-  local flags = reaper.ImGui_TableFlags_Borders() | reaper.ImGui_TableFlags_RowBg() |
-    reaper.ImGui_TableFlags_ScrollY()
-  if not reaper.ImGui_BeginTable(c, "##models", 4, flags, 0, ui_size(288)) then return end
+  local w = r.ImGui_GetContentRegionAvail(c)
+  local compact = w < u(510)
+  local flags = r.ImGui_TableFlags_Borders() | r.ImGui_TableFlags_RowBg()
+  if not r.ImGui_BeginTable(c, compact and "##models_small" or "##models", compact and 2 or 4, flags) then return end
   reaper.ImGui_TableSetupColumn(c, ui_text("Модель", "Model"), reaper.ImGui_TableColumnFlags_WidthStretch(), 1.65)
-  reaper.ImGui_TableSetupColumn(c, ui_text("Размер", "Size"), reaper.ImGui_TableColumnFlags_WidthFixed(), ui_size(72))
-  reaper.ImGui_TableSetupColumn(c, ui_text("Состояние", "Status"), reaper.ImGui_TableColumnFlags_WidthStretch())
-  reaper.ImGui_TableSetupColumn(c, "", reaper.ImGui_TableColumnFlags_WidthFixed(), ui_size(100))
-  reaper.ImGui_TableSetupScrollFreeze(c, 0, 1)
+  if not compact then
+    r.ImGui_TableSetupColumn(c, t("Размер", "Size"), r.ImGui_TableColumnFlags_WidthFixed(), u(72))
+    r.ImGui_TableSetupColumn(c, t("Состояние", "Status"), r.ImGui_TableColumnFlags_WidthStretch(), 1.15)
+  end
+  r.ImGui_TableSetupColumn(c, "", r.ImGui_TableColumnFlags_WidthFixed(), math.min(w*.44,u(122)))
   reaper.ImGui_TableHeadersRow(c)
   local titles = {
     mix = ui_text("Композиция", "Full mix"), vocals = ui_text("Вокал", "Vocals"),
@@ -994,9 +1000,9 @@ local function draw_settings_models(c)
     elseif model.license == "cc-by-nc-4.0" and reaper.ImGui_IsItemHovered(c) then
       reaper.ImGui_SetTooltip(c, ui_text("CC BY-NC 4.0 · Некоммерческое использование", "CC BY-NC 4.0 · Non-commercial use"))
     end
-    reaper.ImGui_TableNextColumn(c)
-    reaper.ImGui_Text(c, string.format("%.1f MB", model.bytes / 1000000))
-    reaper.ImGui_TableNextColumn(c)
+    if not compact then r.ImGui_TableNextColumn(c) end
+    muted_text(c, string.format("%.1f MB", model.bytes / 1000000), false)
+    if not compact then r.ImGui_TableNextColumn(c) end
     local installed = module:stem_registration(id)
     local active = id == module.split_model
     local repair = not installed and module.repair_models[id]
@@ -1013,8 +1019,10 @@ local function draw_settings_models(c)
     reaper.ImGui_TableNextColumn(c)
     reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required or (installed and active) == true)
     local label = installed and ui_text("Выбрать", "Select") or ui_text("Установить", "Install")
-    if repair then label = ui_text("Скачать заново", "Redownload") end
-    if reaper.ImGui_Button(c, label .. "##model_" .. id) then
+    if repair then
+      label = compact and t("Повторить","Retry") or t("Скачать заново","Redownload")
+    end
+    if reaper.ImGui_Button(c, label .. "##model_" .. id, -1) then
       if installed then
         module.split_model = id
         module:save_settings()
@@ -1028,6 +1036,7 @@ local function draw_settings_models(c)
 end
 
 local function draw_folder_path(c, id, current, blocked, apply)
+  local inline = r.ImGui_GetContentRegionAvail(c) >= u(380)
   local path = folder_drafts[id] or current
   reaper.ImGui_SetNextItemWidth(c, -1)
   local flags = blocked and reaper.ImGui_InputTextFlags_ReadOnly() or 0
@@ -1040,11 +1049,11 @@ local function draw_folder_path(c, id, current, blocked, apply)
   if reaper.ImGui_Button(c, ui_text("Копировать путь", "Copy path") .. "##folder_copy_" .. id) then
     reaper.ImGui_SetClipboardText(c, path)
   end
-  reaper.ImGui_SameLine(c)
+  if inline then r.ImGui_SameLine(c) end
   if reaper.ImGui_Button(c, ui_text("Открыть папку", "Open folder") .. "##folder_open_" .. id) then
     action(function() module.storage:open_folder(current) end)
   end
-  reaper.ImGui_SameLine(c)
+  if inline then r.ImGui_SameLine(c) end
   reaper.ImGui_BeginDisabled(c, blocked or path == current or not path:find("%S"))
   if reaper.ImGui_Button(c, ui_text("Применить", "Apply") .. "##folder_apply_" .. id) then
     action(function()
@@ -1079,96 +1088,33 @@ local function draw_storage_settings(c)
     end
     reaper.ImGui_EndDisabled(c)
   end
-  if storage.restart_required then
-    muted_text(c, ui_text("Папка данных изменена. Откройте Ai ReaStems заново.", "Reopen Ai ReaStems to use the new data folder."), true)
-  end
 end
 
--- The main viewport describes REAPER, not necessarily the monitor containing
--- a floating docker. Query the work area at the centre of the settings button.
-local function settings_work_area(c)
-  if r.my_getViewport and r.ImGui_PointConvertNative then
-    local x,y=r.ImGui_PointConvertNative(c,settings_anchor_x-u(19),settings_anchor_y-u(19),true)
-    x,y=math.floor(x),math.floor(y)
-    local l,top,right,bottom=r.my_getViewport(0,0,0,0,x,y,x+1,y+1,true)
-    if l and right>l+2 and bottom>top+2 then
-      -- The outside corner may already belong to a monitor with a different DPI.
-      local x1,y1=r.ImGui_PointConvertNative(c,l+1,top+1,false)
-      local x2,y2=r.ImGui_PointConvertNative(c,right-1,bottom-1,false)
-      return math.ceil(math.min(x1,x2)),math.ceil(math.min(y1,y2)),
-             math.floor(math.max(x1,x2)),math.floor(math.max(y1,y2))
-    end
-  end
-  local viewport=r.ImGui_GetMainViewport(c)
-  local x,y=r.ImGui_Viewport_GetWorkPos(viewport)
-  local w,h=r.ImGui_Viewport_GetWorkSize(viewport)
-  return x,y,x+w,y+h
-end
-
-local function draw_settings(c)
-  if not r.ImGui_IsPopupOpen(c,"settings_popup") then return end
-  local left,top,right,bottom=settings_work_area(c)
-  local pad=math.min(u(10),math.floor(math.min(right-left,bottom-top)/8))
-  left,top,right,bottom=left+pad,top+pad,right-pad,bottom-pad
-  local width=math.min(u(590),right-left)
-  -- A fixed origin avoids chasing the cursor when expandable sections change height.
-  local x=math.max(left,math.min(settings_anchor_x-width,right-width))
-  local y=math.max(top,math.min(settings_anchor_y+u(6),bottom-u(740)))
-  local height=bottom-y
-  r.ImGui_SetNextWindowPos(c,x,y,r.ImGui_Cond_Always())
-  r.ImGui_SetNextWindowSize(c,width,0,r.ImGui_Cond_Always())
-  r.ImGui_SetNextWindowSizeConstraints(c,width,math.min(u(200),height),width,height)
-  reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_PopupBg(), TK.bg_elev)
-  reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Border(), TK.border_str)
-  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowPadding(), 14, 12)
-  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowRounding(), 7)
-  reaper.ImGui_PushStyleVar(c, reaper.ImGui_StyleVar_WindowBorderSize(), 1)
-  if reaper.ImGui_BeginPopup(c, "settings_popup", r.ImGui_WindowFlags_NoMove()) then
-    local pushed = push_font(c, FONT.inter_semi, 14)
-    reaper.ImGui_TextColored(c, TK.text, ui_text("Настройки", "Settings"))
-    pop_font(c, pushed)
-    muted_text(c, ui_text("Модели, компоненты и внешний вид", "Models, components and appearance"), false)
-    reaper.ImGui_Dummy(c, 1, 5)
-    draw_settings_models(c)
-    local engine_open = draw_engine_settings(c)
-    local drums_open = draw_drum_settings(c)
-    draw_storage_settings(c)
-    local shown = (engine_open and module.last_action=="engine") or (drums_open and module.last_action=="drum_engine")
-    if module.message and not shown then muted_text(c, module.message, true) end
-    draw_support(c, "settings")
-    if module:busy() and module.job and module.job.action ~= "separate" then
-      reaper.ImGui_ProgressBar(c, module.progress or 0, -1, 0)
-      reaper.ImGui_BeginDisabled(c, module.cancel_requested)
-      if reaper.ImGui_Button(c, ui_text("Остановить", "Stop") .. "##settings_stop") then
-        action(function() module:cancel() end)
-      end
-      reaper.ImGui_EndDisabled(c)
-    end
-    reaper.ImGui_Separator(c)
-    local langs = {{"ru", "RU"}, {"en", "EN"}}
-    local themes = {{"cyan", ui_text("Циан", "Cyan")}, {"dark", ui_text("Янтарь", "Amber")}, {"lilac", ui_text("Сирень", "Lilac")}, {"light", ui_text("Светлая", "Light")}}
-    local scales = {{.75, "75%"}, {1, "100%"}, {1.25, "125%"}, {1.5, "150%"}}
-    local selections = {
-      {"language", "language", ui_text("Язык", "Language"), langs},
-      {"theme", "theme", ui_text("Тема", "Theme"), themes},
-      {"scale", "ui_scale", ui_text("Масштаб", "Scale"), scales},
-    }
-    for _, selection in ipairs(selections) do
-      local key, saved, label, options = table.unpack(selection)
-      muted_text(c, label, false)
-      if key ~= "theme" then
-        local w = (reaper.ImGui_GetContentRegionAvail(c) - 7 * (#options-1)) / #options
-        for i, opt in ipairs(options) do
-          if i > 1 then reaper.ImGui_SameLine(c) end
-          local active = settings[key] == opt[1]
-          if active then reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Button(), TK.accent_ui) end
-          if reaper.ImGui_Button(c, opt[2] .. "##" .. key .. i, w, ui_size(27)) then
-            settings[key] = opt[1]
-            save(saved, opt[1])
-          end
-          if active then reaper.ImGui_PopStyleColor(c) end
+local function draw_appearance(c)
+  local langs = {{"ru", "RU"}, {"en", "EN"}}
+  local themes = {{"cyan", ui_text("Циан", "Cyan")}, {"dark", ui_text("Янтарь", "Amber")}, {"lilac", ui_text("Сирень", "Lilac")}, {"light", ui_text("Светлая", "Light")}}
+  local scales = {{.75, "75%"}, {1, "100%"}, {1.25, "125%"}, {1.5, "150%"}}
+  local selections = {
+    {"language", "language", ui_text("Язык", "Language"), langs},
+    {"theme", "theme", ui_text("Тема", "Theme"), themes},
+    {"scale", "ui_scale", ui_text("Масштаб", "Scale"), scales},
+  }
+  for _, selection in ipairs(selections) do
+    local key, saved, label, options = table.unpack(selection)
+    muted_text(c, label, false)
+    if key ~= "theme" then
+      local w = (reaper.ImGui_GetContentRegionAvail(c) - ui_size(6) * (#options-1)) / #options
+      for i, opt in ipairs(options) do
+        if i > 1 then reaper.ImGui_SameLine(c) end
+        local active = settings[key] == opt[1]
+        if active then reaper.ImGui_PushStyleColor(c, reaper.ImGui_Col_Button(), TK.accent_ui) end
+        if reaper.ImGui_Button(c, opt[2] .. "##" .. key .. i, w, ui_size(27)) then
+          settings[key] = opt[1]
+          save(saved, opt[1])
         end
-      else
+        if active then reaper.ImGui_PopStyleColor(c) end
+      end
+    else
       reaper.ImGui_SetNextItemWidth(c, -1)
       local title = options[1][2]
       for _, option in ipairs(options) do if option[1] == settings[key] then title = option[2] end end
@@ -1181,12 +1127,93 @@ local function draw_settings(c)
         end
         reaper.ImGui_EndCombo(c)
       end
-      end
     end
-    reaper.ImGui_EndPopup(c)
   end
-  reaper.ImGui_PopStyleVar(c, 3)
-  reaper.ImGui_PopStyleColor(c, 2)
+end
+
+local boosty = "https://boosty.to/aiwist"
+local function open_boosty()
+  if r.CF_ShellExecute then
+    r.CF_ShellExecute(boosty)
+  else
+    r.ExecProcess('explorer.exe "'..boosty..'"',-1)
+  end
+end
+
+local function settings_row(c,id,symbol,title,detail,external)
+  local w,h=r.ImGui_GetContentRegionAvail(c),u(56)
+  local hit,hover,dl,x,y=surface(c,id,w,h)
+  local cy=y+h/2
+  local tint=hover and TK.accent or TK.text_muted
+  box(dl,x,y,w,h,hover and TK.card_hover or TK.card,hover and TK.accent or TK.border,u(9))
+  local size=external and u(29) or u(20)
+  icon(r,dl,symbol,x+u(26)-size/2,cy-size/2,size,TK.accent)
+  local left,space=x+u(50),w-u(86)
+  label(dl,FONT.inter_semi,14,left,cy-u(9),TK.text,fit(c,FONT.inter_semi,14,title,space))
+  local caption=fit(c,FONT.inter_reg,12,detail,space)
+  label(dl,FONT.inter_reg,12,left,cy+u(10),external and TK.accent or TK.text_muted,caption)
+  icon(r,dl,external and "external" or "next",x+w-u(27),cy-u(8),u(16),external and TK.accent or tint)
+  if hover then
+    r.ImGui_SetMouseCursor(c,r.ImGui_MouseCursor_Hand())
+    if external or caption~=detail then r.ImGui_SetTooltip(c,external and boosty or detail) end
+  end
+  return hit
+end
+
+local function draw_diagnostics(c)
+  draw_engine_settings(c)
+  draw_drum_settings(c)
+  r.ImGui_Dummy(c,1,u(4))
+  draw_support(c,"settings")
+end
+
+local function draw_settings(c)
+  local sections={
+    {"models","models",t("Модели","Models"),t("Установка и выбор моделей","Install and select models"),draw_settings_models},
+    {"engines","engines",t("Движки и диагностика","Engines and diagnostics"),"audio.cpp · stems.cpp",draw_diagnostics},
+    {"storage","folder",t("Хранение","Storage"),t("Папки данных и моделей","Data and model folders"),draw_storage_settings},
+    {"view","view",t("Интерфейс","Interface"),t("Язык, тема, масштаб","Language, theme, scale"),draw_appearance},
+  }
+  local page=settings_page
+  local title,render=t("Настройки","Settings")
+  for _,item in ipairs(sections) do
+    if item[1]==page then title,render=item[3],item[5] end
+  end
+  local w=r.ImGui_GetContentRegionAvail(c)
+  local hit,hover,dl,x,y=surface(c,"settings_back",w,u(29))
+  local tint=hover and TK.accent or TK.text_muted
+  icon(r,dl,"back",x+u(3),y+u(5),u(18),tint)
+  label(dl,FONT.inter_semi,14,x+u(31),y+u(14),tint,fit(c,FONT.inter_semi,14,title,w-u(35)))
+  if hover then
+    r.ImGui_SetMouseCursor(c,r.ImGui_MouseCursor_Hand())
+    r.ImGui_SetTooltip(c,t("Назад","Back"))
+  end
+  if hit then settings_page=render and "home" or nil; return end
+
+  -- Keep navigation and job controls visible while a long page scrolls.
+  local running=module.job and module:busy() and not module.review
+  local _,h=r.ImGui_GetContentRegionAvail(c)
+  if r.ImGui_BeginChild(c,"##settings_"..page.."_body",0,math.max(1,h-(running and u(62) or 0))) then
+    if module.storage.restart_required then
+      muted_text(c,t("Папка данных изменена. Откройте Ai ReaStems заново.","Reopen Ai ReaStems to use the new data folder."),true)
+    elseif module.message and not running and (module.error or
+        (page=="engines" and (module.last_action=="engine" or module.last_action=="drum_engine")) or
+        (page=="models" and module.last_action=="install")) then
+      muted_text(c,module.message,true)
+    end
+    if render then
+      render(c)
+    else
+      for _,item in ipairs(sections) do
+        if settings_row(c,"settings_"..item[1],item[2],item[3],item[4]) then settings_page=item[1] end
+      end
+      r.ImGui_Dummy(c,1,u(3))
+      if settings_row(c,"about","brand",t("Автор · Aiwist","Author · Aiwist"),
+          t("Поддержать на Boosty","Support on Boosty"),true) then action(open_boosty) end
+    end
+    r.ImGui_EndChild(c)
+  end
+  if running then draw_progress(c,w) end
 end
 
 local function attach_fonts(ctx)
@@ -1205,6 +1232,34 @@ local function attach_fonts(ctx)
   end
 end
 
+local function draw_separation(c)
+  local w,h=r.ImGui_GetContentRegionAvail(c)
+  local model,marked,count=nil,{},0
+  local bottom=module:busy() and not module.review and u(99) or u(87)
+  local page=module.review and "##stem_results" or "##stem_picker"
+  r.ImGui_PushStyleVar(c,r.ImGui_StyleVar_WindowPadding(),0,0)
+  -- Keep the action beside its controls in tall docks, and above the fold in short ones.
+  r.ImGui_SetNextWindowSizeConstraints(c,w,1,w,math.max(1,h-bottom))
+  local flags=r.ImGui_ChildFlags_AutoResizeY() | r.ImGui_ChildFlags_AlwaysAutoResize()
+  local body=r.ImGui_BeginChild(c,page,w,0,flags)
+  r.ImGui_PopStyleVar(c)
+  if body then
+    local compact=r.ImGui_GetContentRegionAvail(c)<u(411)
+    draw_source_card(c,compact)
+    r.ImGui_Dummy(c,1,u(1))
+    model=draw_model(c,compact)
+    if model then
+      marked=type(module.split_outputs[model])=="table" and module.split_outputs[model] or {}
+      count=draw_outputs(c,model,marked,compact)
+      draw_placement(c)
+    end
+    draw_messages(c)
+    r.ImGui_Dummy(c,1,u(3))
+    r.ImGui_EndChild(c)
+  end
+  draw_actions(c,model,marked,count)
+end
+
 local function draw(c)
   local colors,vars=push_theme(c)
   local font=push_font(c,FONT.inter_reg,13)
@@ -1219,32 +1274,7 @@ local function draw(c)
   if visible then
     draw_hero(c)
     r.ImGui_Dummy(c,1,u(1))
-    local w,h=r.ImGui_GetContentRegionAvail(c)
-    local model,marked,count=nil,{},0
-    local bottom=module:busy() and not module.review and u(99) or u(87)
-    local page=module.review and "##stem_results" or "##stem_picker"
-    r.ImGui_PushStyleVar(c,r.ImGui_StyleVar_WindowPadding(),0,0)
-    -- Keep the action beside its controls in tall docks, and above the fold in short ones.
-    r.ImGui_SetNextWindowSizeConstraints(c,w,1,w,math.max(1,h-bottom))
-    local flags=r.ImGui_ChildFlags_AutoResizeY() | r.ImGui_ChildFlags_AlwaysAutoResize()
-    local body=r.ImGui_BeginChild(c,page,w,0,flags)
-    r.ImGui_PopStyleVar(c)
-    if body then
-      local compact=r.ImGui_GetContentRegionAvail(c)<u(411)
-      draw_source_card(c,compact)
-      r.ImGui_Dummy(c,1,u(1))
-      model=draw_model(c,compact)
-      if model then
-        marked=type(module.split_outputs[model])=="table" and module.split_outputs[model] or {}
-        count=draw_outputs(c,model,marked,compact)
-        draw_placement(c)
-      end
-      draw_messages(c)
-      r.ImGui_Dummy(c,1,u(3))
-      r.ImGui_EndChild(c)
-    end
-    draw_actions(c,model,marked,count)
-    draw_settings(c)
+    if settings_page then draw_settings(c) else draw_separation(c) end
     r.ImGui_End(c)
   end
   pop_font(c,font)

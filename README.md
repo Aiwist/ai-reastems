@@ -31,7 +31,11 @@ results for the same unchanged source while this window is open.
 
 ## Models
 
-Download models individually in Settings. Ai ReaStems checks file size and
+Click the gear in the top right to open Settings in the main window. The back
+arrow returns to the previous page. Click the gear again to return to your stems.
+The last card in Settings links to [Aiwist on Boosty](https://boosty.to/aiwist).
+
+Download models individually in **Settings → Models**. Ai ReaStems checks file size and
 SHA-256 before processing. DeFormer weights are licensed under CC BY-NC 4.0.
 
 | Model | Output | GGUF download |
@@ -50,7 +54,7 @@ strings, winds, pitched percussion, sitar, effects, drums, bass and vocals.
 
 ### Drum kits
 
-Install **MDX23C DrumSep** under **Settings → Drums**. The first install downloads
+Install **MDX23C DrumSep** under **Settings → Models → Drums**. The first install downloads
 the [official stems.cpp 0.1.10 build](https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10)
 for Windows x64 (Core and Vulkan, 17 MB total) to the script data folder.
 Ai ReaStems verifies the files and reuses matching [DrumSep weights](https://huggingface.co/thepatch/mdx23c-drumsep-GGUF)
@@ -72,7 +76,7 @@ GPU settings stay in place.
 
 ### Updating stems.cpp
 
-In **Settings → Drum separation engine · stems.cpp**, select **Check for updates**.
+In **Settings → Engines and diagnostics → stems.cpp · Drums**, select **Check for updates**.
 Ai ReaStems checks the [stable GitHub release](https://github.com/betweentwomidnights/stems.cpp/releases/latest)
 on demand. If a newer build is available, **Update to …** shows its version
 and download size.
@@ -107,7 +111,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.8.0_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.9.0_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.
@@ -136,7 +140,7 @@ by default and models in its `models` subfolder. You can paste a new path and
 press **Apply**. Reopen the script after changing the data folder.
 
 Ai ReaStems uses the same audio.cpp store and registry as Ai YuE2 and Ai Slovo.
-The **Stem separation engine** section checks official GitHub releases on
+The **audio.cpp · Audio** section checks official GitHub releases on
 request, reuses installed builds, and allows rollback. Each installation
 pins its own engine version. Compatible GGUF models already present in the
 shared audio.cpp models folder can also be reused.
@@ -145,7 +149,7 @@ Select a device for the current build under **Separation model**. **Auto** uses
 the active build and may retry on CPU if GPU memory runs out. An explicit GPU
 selection reports the error without retrying on CPU.
 
-Open **Settings → Stem separation engine**, choose **CUDA** for NVIDIA,
+Open **Settings → Engines and diagnostics → audio.cpp · Audio**, choose **CUDA** for NVIDIA,
 **Vulkan** for a compatible GPU, or **CPU**, then press **Apply selection**.
 If a compatible build is missing, press **Install / update audio.cpp**.
 Startup checks local files only. GitHub releases are fetched on request.
@@ -164,7 +168,7 @@ verification, click **Redownload** beside that model in Settings.
 ## Diagnostics
 
 Errors are written to `logs/errors.log` in the Ai ReaStems data folder. The
-**Save error report** button in the settings, or under an error message,
+**Save error report** button under **Engines and diagnostics**, or under an error message,
 creates a ZIP in the `reports` subfolder. The report contains the version,
 the error and available job logs. Audio, models and job configurations are
 excluded.

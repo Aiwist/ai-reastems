@@ -49,13 +49,31 @@ local r=setmetatable({
     return click==id
   end,
   ImGui_DrawList_PathFillConcave=function()calls.aw=(calls.aw or 0)+1 end,
-  ImGui_DrawList_AddBezierCubic=function()calls.lines=(calls.lines or 0)+1 end,
+  ImGui_DrawList_PathBezierCubicCurveTo=function(_,_,_,_,y2,x3,y3,n)
+    if n==32 then
+      assert(y2==y3)
+      calls.curve={x3,y3}
+    end
+  end,
+  ImGui_DrawList_PathLineTo=function(_,x,y)
+    if calls.curve then
+      assert(x>calls.curve[1] and y==calls.curve[2],"Stem branch must end with a level segment")
+      calls.lines=(calls.lines or 0)+1
+      calls.curve=nil
+    end
+  end,
+  ImGui_DrawList_PathStroke=function()assert(not calls.curve,"Disjoint curve and line") end,
   ImGui_Button=function(_,id)
     calls[id]=true
     return click and id:sub(-#click)==click
   end,
   ImGui_ProgressBar=function(_,p,_,_,caption)calls.progress={p,caption} end,
-  ImGui_IsPopupOpen=function()return false end,ImGui_BeginPopup=function()return false end,
+  ImGui_OpenPopup=function()error("Settings should stay inside the main window")end,
+  ImGui_BeginPopup=function(_,id)assert(id=="recent_results");return false end,
+  ImGui_TreeNode=function()return false end,
+  ImGui_CollapsingHeader=function()return true end,
+  ImGui_InputText=function(_,id,path)calls[id]=path;return false,path end,
+  ImGui_BeginTable=function(_,id,cols)calls[id]=cols;return true end,
   ImGui_BeginCombo=function()return false end,ImGui_Checkbox=function()return false end,
   ImGui_IsItemHovered=function()return false end,
 }, {__index=function(_,k)
@@ -68,13 +86,13 @@ m.record_error=function(self,e) self.error=e end
 m.fail=function(_,e)error(e,0)end
 function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
-m.devices={{index=0,name="Example",pci="01"}}
+m.devices={{index=0,name="Example",pci="01",bytes=8e9}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.8.0",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.9.0",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
-  assert(calls.aw==2,'The AW mark must keep both SVG contours')
+  assert(calls.aw==(calls["##about"] and 4 or 2),'The AW mark must keep both SVG contours')
 end
 local n=0
 for _,id in ipairs(backend.models.order) do
@@ -126,8 +144,13 @@ m.split_model='deformer_s'
 print('Standalone and mix DrumSep controls OK')
 local binding=m.binding
 m.binding=nil
-draw()
-assert(calls.lines==4)
+local previous_scale=settings.scale
+for _,scale in ipairs({.75,1,1.25,1.5}) do
+  settings.scale=scale
+  draw()
+  assert(calls.lines==4)
+end
+settings.scale=previous_scale
 m.binding=binding
 draw('##tracks')
 draw()
@@ -139,56 +162,55 @@ draw('##review_enabled')
 assert(not m.review_enabled)
 draw('##review_enabled')
 assert(m.review_enabled)
--- Test the actual ImGui placement commands, including a detached dock on a
--- high-DPI monitor above or left of the primary screen.
+-- Exercise embedded settings without opening a browser, installing or saving.
 local function test_settings()
-  local opened,anchorX,anchorY,dpi,bounds
-  local initial=r.ImGui_GetCursorScreenPos
-  local result
-  r.ImGui_IsPopupOpen=function(_,id)return opened and id=='settings_popup' end
-  r.ImGui_GetCursorScreenPos=function() return anchorX-w,anchorY-math.floor(38*settings.scale+.5) end
-  r.ImGui_PointConvertNative=function(_,x,y,to_native)
-    local f=to_native and dpi or 1/dpi
-    return x*f,y*f
+  local opened={}
+  r.CF_ShellExecute=function(url)opened[#opened+1]=url end
+  r.ExecProcess=function(cmd,timeout)
+    assert(timeout==-1 and cmd=='explorer.exe "https://boosty.to/aiwist"')
+    opened[#opened+1]='fallback'
   end
-  r.my_getViewport=function(_,_,_,_,x,y,right,bottom,work)
-    assert(work and x>=bounds[1] and right<=bounds[3] and y>=bounds[2] and bottom<=bounds[4])
-    return table.unpack(bounds)
-  end
-  r.ImGui_SetNextWindowPos=function(_,x,y,cond)
-    result={x=x,y=y,cond=cond}
-  end
-  r.ImGui_SetNextWindowSize=function(_,width,height)result.w=width;result.h=height end
-  r.ImGui_SetNextWindowSizeConstraints=function(_,minw,minh,maxw,maxh)
-    result.maxw=maxw;result.maxh=maxh;result.minw=minw;result.minh=minh
-  end
-  r.ImGui_Cond_Always=function()return 1 end
-  local cases=0
-  opened=true
-  for _,rect in ipairs({{0,0,2560,1390},{-1920,40,0,1080},{240,-900,1520,0},{0,0,680,550}}) do
-    bounds=rect
-    for _,factor in ipairs({1,1.25,1.5}) do
-      dpi=factor
-      for _,scale in ipairs({.75,1,1.25,1.5}) do
-        settings.scale=scale
-        for _,fx in ipairs({.15,.62,.98}) do
-          for _,fy in ipairs({.1,.95}) do
-            anchorX=math.floor((rect[1]+(rect[3]-rect[1])*fx)/dpi)
-            anchorY=math.floor((rect[2]+(rect[4]-rect[2])*fy)/dpi)
-            draw()
-            assert(result.cond==1 and result.w>0 and result.minw==result.w and result.w==result.maxw)
-            assert(result.h==0 and result.maxh>=result.minh and result.minh>0)
-            assert(result.x*dpi>=rect[1] and (result.x+result.w)*dpi<=rect[3])
-            assert(result.y*dpi>=rect[2] and (result.y+result.maxh)*dpi<=rect[4])
-            cases=cases+1
-          end
+  local initial=m.split_model
+  for _,lang in ipairs({'en','ru'}) do
+    for _,scale in ipairs({.75,1,1.25,1.5}) do
+      for _,width in ipairs({270,620}) do
+        settings.language,settings.scale,w=lang,scale,width*scale
+        draw("##settings_gear")
+        for _,id in ipairs({"models","engines","storage","view"}) do
+          assert(calls["##settings_"..id] and calls["##about"] and not calls["##stem_vocals"])
+          draw("##settings_"..id)
+          draw()
+          assert(calls["##settings_back"] and not calls["##about"])
+          if id=="models" then
+            assert(width<510 and calls["##models_small"]==2 or width>=510 and calls["##models"]==4)
+          elseif id=="engines" then
+            assert(calls["Проверить обновления##drum_check"] or calls["Check for updates##drum_check"])
+            assert(calls["Сохранить отчёт об ошибке##report_settings"] or calls["Save error report##report_settings"])
+          elseif id=="storage" then assert(calls["##folder_path_data"] and calls["##folder_path_models"])
+          else assert(calls["RU##language1"] and calls["150%##scale4"]) end
+          draw("##settings_back")
+          draw()
         end
+        draw("##settings_back")
+        draw()
+        assert(calls["##stem_vocals"] and m.split_model==initial)
       end
     end
   end
-  opened=false
-  r.ImGui_GetCursorScreenPos=initial
-  print(cases,'settings popup placements OK')
+  assert(#opened==0)
+  draw("##settings_gear")
+  draw("##about")
+  r.CF_ShellExecute=false
+  draw("##about")
+  assert(#opened==2 and opened[1]=="https://boosty.to/aiwist" and opened[2]=="fallback")
+  m.phase,m.job,m.progress="running",{action="install"},.4
+  draw("##settings_models")
+  draw()
+  assert(calls.progress[1]==.4 and (calls["Стоп"] or calls["Stop"]))
+  m.phase,m.job,m.progress="idle",nil,0
+  draw("##settings_gear")
+  assert(calls["##stem_vocals"])
+  print("Embedded settings, 4 sections, progress, back, Boosty via SWS and Explorer OK")
 end
 test_settings()
 -- Exercise the new settings panel without writing state or contacting GitHub.
@@ -199,12 +221,8 @@ local function test_drum_updates()
     commands[#commands+1]=op
     if op=='install' then pending=self.drum_update.version end
   end
-  local popup,opened=r.ImGui_BeginPopup,r.ImGui_IsPopupOpen
-  r.ImGui_IsPopupOpen=function(_,id)return id=='settings_popup' end
-  r.my_getViewport=function()return -100,-100,1600,900 end
-  r.ImGui_BeginPopup=function()return true end
-  r.ImGui_CollapsingHeader=function(_,name)return name:match('stems%.cpp$')~=nil end
-  r.ImGui_TreeNode=function()return false end
+  draw("##settings_gear")
+  draw("##settings_engines")
   local function offered(key)
     for id in pairs(calls) do if id:find('##drum_'..key,1,true) then return true end end
   end
@@ -228,7 +246,7 @@ local function test_drum_updates()
   end
   m.request_drum_engine=initial
   m.drum_previous=nil
-  r.ImGui_BeginPopup,r.ImGui_IsPopupOpen=popup,opened
+  draw("##settings_gear")
   print('Manual DrumSep check, availability, install and rollback buttons OK')
 end
 test_drum_updates()

@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 # Use this host's built-in modules even when launched from a different PowerShell edition.
 $env:PSModulePath=$PSHOME+'\Modules'
-$script:SetupVersion='0.8.0'
+$script:SetupVersion='0.9.0'
 $script:SetupPayloadRoot=Join-Path $PSScriptRoot 'ReaStems'
 function Get-SetupSafePath([string]$Root,[string]$Relative) {
     $base=[IO.Path]::GetFullPath($Root).TrimEnd('\')

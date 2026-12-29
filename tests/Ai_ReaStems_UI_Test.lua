@@ -2,6 +2,7 @@
 local r = reaper
 local path = debug.getinfo(1, 'S').source:sub(2)
 local root = path:match('^(.*)[/\\]tests[/\\][^/\\]+$')
+if r.file_exists(root .. '/ReaStems/Aiwist_ReaStems.lua') then root = root .. '/ReaStems' end
 local json = dofile(root .. '/lib/json.lua')
 
 local function report(result)
@@ -19,7 +20,12 @@ local ok, failure = xpcall(function()
   local preview, simulated_combo, empty_hint
   local saved_model
   for _, id in ipairs(model_ids) do installed[id] = true end
-  local settings_frames = 0
+  local settings_frames, author_links = 0, 0
+  local actions = {
+    [7]='##settings_gear', [8]='##about', [9]='##settings_storage',
+    [12]='##settings_back', [13]='##settings_engines', [15]='##settings_back',
+    [16]='##settings_view', [18]='##settings_back', [19]='##settings_models',
+  }
   local install_checks, install_requests = 0, 0
   local disabled_stack = {}
   local copied, opened, applied = {}, {}, {}
@@ -96,7 +102,7 @@ local ok, failure = xpcall(function()
       if not simulated_combo then r.ImGui_SetItemDefaultFocus(ctx) end
     end,
     ImGui_TextWrapped = function(ctx, label)
-      if label == 'Установите модель в настройках.' then empty_hint = true end
+      if label:find('Установите модель', 1, true) then empty_hint = true end
       r.ImGui_TextWrapped(ctx, label)
     end,
     ImGui_BeginDisabled = function(ctx, disabled)
@@ -110,7 +116,7 @@ local ok, failure = xpcall(function()
     ImGui_SetClipboardText = function(_, path) copied[#copied + 1] = path end,
     ImGui_InputText = function(ctx, label, value, flags)
       r.ImGui_InputText(ctx, label, value, flags)
-      if frames == 3 then
+      if frames == 11 then
         if label == '##folder_path_models' then return true, sample_models_path end
         if label == '##folder_path_data' then return true, sample_data_path end
       end
@@ -125,31 +131,35 @@ local ok, failure = xpcall(function()
       seen[label] = true
       r.ImGui_Button(ctx, label, ...)
       assert(not label:find('^Установить HTDemucs'), 'Кнопка установки осталась в главном окне.')
-      if frames >= 6 and label == 'Установить##model_htdemucs' then
+      if frames >= 20 and label == 'Установить##model_htdemucs' then
         local disabled = false
         for _, state in ipairs(disabled_stack) do disabled = disabled or state end
-        assert(disabled == (frames == 7 or frames == 8), 'Неверное состояние кнопки установки.')
+        assert(disabled == (frames == 21 or frames == 22), 'Неверное состояние кнопки установки.')
         install_checks = install_checks + 1
         return not disabled
       end
-      if frames == 2 then
+      if frames == 10 then
         return label:find('##folder_copy_', 1, true) ~= nil or label:find('##folder_open_', 1, true) ~= nil
       end
-      if frames == 3 and label:find('##folder_apply_', 1, true) then
+      if frames == 11 and label:find('##folder_apply_', 1, true) then
         for _, state in ipairs(disabled_stack) do assert(not state, 'Применение введённого пути заблокировано.') end
         return true
       end
-      if frames == 4 and label == 'Сохранить отчёт об ошибке##report_settings' then return true end
+      if frames == 14 and label == 'Сохранить отчёт об ошибке##report_settings' then return true end
       return false
     end,
     ImGui_InvisibleButton = function(ctx, label, ...)
       r.ImGui_InvisibleButton(ctx, label, ...)
-      return label == '##settings_gear' and frames == 1
+      if label == '##settings_back' then settings_frames = settings_frames + 1 end
+      return label == actions[frames]
+    end,
+    CF_ShellExecute = function(url)
+      assert(url == 'https://boosty.to/aiwist')
+      author_links = author_links + 1
     end,
     ImGui_BeginPopup = function(ctx, id)
-      local visible = r.ImGui_BeginPopup(ctx, id)
-      if visible then settings_frames = settings_frames + 1 end
-      return visible
+      assert(id ~= 'settings_popup')
+      return r.ImGui_BeginPopup(ctx, id)
     end,
     ImGui_CollapsingHeader = function(ctx, label)
       r.ImGui_SetNextItemOpen(ctx, true, r.ImGui_Cond_Always())
@@ -171,8 +181,8 @@ local ok, failure = xpcall(function()
   local function frame()
     local valid, issue = xpcall(function()
       backend.module.split_model = frames > 0 and frames < 6 and model_ids[(frames % #model_ids) + 1] or 'htdemucs'
-      backend.module.phase = frames == 7 and 'running' or 'idle'
-      backend.module.storage.restart_required = frames == 8 or nil
+      backend.module.phase = frames == 21 and 'running' or 'idle'
+      backend.module.storage.restart_required = frames == 22 or nil
       assert(gui.draw(context), 'Тестовое окно было закрыто раньше времени.')
       if frames == 0 then
         assert(preview == backend.models.models.htdemucs_6s.label, 'Не выбрана первая установленная модель.')
@@ -184,8 +194,9 @@ local ok, failure = xpcall(function()
         assert(backend.module.split_model == nil and empty_hint, 'Пустой список моделей отображается неверно.')
       end
       frames = frames + 1
-      if frames == 9 then
+      if frames == 23 then
         for _, id in ipairs(model_ids) do assert(drawn[id] and drawn[id] > 0, 'Не отрисована модель ' .. id) end
+        assert(author_links == 1 and seen['RU##language1'], 'Не проверены карточка автора и оформление.')
         assert(settings_frames > 0 and seen['Проверить обновления'], 'Не отрисованы настройки движка.')
         assert(#copied == 2 and copied[1] == current_data_path and copied[2] == current_models_path,
           'В буфер переданы неверные пути.')
