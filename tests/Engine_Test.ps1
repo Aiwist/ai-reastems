@@ -28,6 +28,8 @@ try {
     Add-Build $cuda
     Add-Build $vk
     Add-Build 'audio.cpp-0.9.8-cuda13.3'
+    Add-Build 'audio.cpp-0.9.10-preview-cuda13.3'
+    if (Get-ReaStemsRuntime $shared 'audio.cpp-0.9.10-preview-cuda13.3') {throw 'Accepted local preview'}
     $other=Join-Path $root 'YuE2'
     Set-AudioCppConsumer $shared $other $vk '' $vk
     if((Invoke-Job attach auto).directory -ne $vk){throw 'Shared default not reused'}
@@ -44,7 +46,23 @@ try {
     $preview=Invoke-Job cleanup-preview auto
     if($preview.cleanup.directory -contains $cuda -or $preview.cleanup.directory -contains $vk){throw 'Protected build listed'}
     if(Get-ReaStemsRuntime $shared 'audio.cpp-0.9.8-cuda13.3'){throw 'Accepted obsolete release'}
-    'Engine selection, sharing, CPU, rollback, failed probe and cleanup preview OK'
+    function Invoke-RestMethod {
+        $failure=[Exception]::new('Forbidden')
+        $failure | Add-Member NoteProperty Response ([pscustomobject]@{StatusCode=403})
+        throw $failure
+    }
+    $list=Invoke-Job list cpu
+    if ($list.releases.Count -ne 1 -or $list.message -notmatch '403') {throw 'No 403 list notice'}
+    $check=Invoke-Job check cuda12.4
+    if ($check.latest -or $check.message -notmatch '403' -or $check.message -match 'актуальн'){throw 'False latest status'}
+    $check=Invoke-Job check cpu
+    if ($check.latest.version -ne '0.9.9' -or $check.message -notmatch '403'){throw 'Fallback unavailable'}
+    $newer='audio.cpp-0.9.11-cuda12.4'
+    Add-Build $newer
+    [void](Invoke-Job use auto $newer)
+    $install=Invoke-Job install auto
+    if ($install.message -notmatch '403' -or (Read-ReaStemsRuntimeName $app) -ne $newer) {throw 'Unrequested downgrade'}
+    'Engine selection, sharing, CPU, rollback, failed probe, cleanup, 403 notices and downgrade guard OK'
 } finally {
     $abs=[IO.Path]::GetFullPath($root)
     if([IO.Path]::GetDirectoryName($abs) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and [IO.Path]::GetFileName($abs) -match '^ReaStems-Engine-[0-9a-f]{32}$'){

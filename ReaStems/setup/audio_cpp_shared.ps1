@@ -67,6 +67,7 @@ function Get-AudioCppStableReleases([object[]]$Releases, [version]$MinimumVersio
     $candidates = foreach ($release in $Releases) {
         $tag = [string]$release.tag_name
         if ($release.draft -or $release.prerelease -or $tag.Contains('..') -or
+            $tag -match 'preview' -or [string]$release.name -match 'preview' -or
             $tag -cnotmatch '^v?(\d+\.\d+\.\d+)(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?\z') { continue }
         $numeric = $null
         if (-not [version]::TryParse($Matches[1], [ref]$numeric)) { continue }

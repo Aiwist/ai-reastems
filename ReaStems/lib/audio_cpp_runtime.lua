@@ -12,7 +12,7 @@ end
 
 local function parse(name)
   if type(name) ~= 'string' or not name:match('^audio%.cpp%-[A-Za-z0-9._-]+$')
-      or name:find('..', 1, true) then return end
+      or name:find('..', 1, true) or name:lower():find('preview', 1, true) then return end
   local version, variant = name:match('^audio%.cpp%-(.+)%-([%w.]+)$')
   if not M.variants[variant] or variant == 'auto' then return end
   local major, minor, patch, suffix = (version or ''):match('^(%d+)%.(%d+)%.(%d+)(.*)$')

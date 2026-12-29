@@ -1,6 +1,13 @@
 -- Run from project root with Lua 5.4. No REAPER state or real tracks are used.
 -- Optional first argument: path to a completed local DeFormer-S job directory.
 local base="ReaStems"
+local runtime=dofile(base..'/lib/audio_cpp_runtime.lua')
+local builds={'audio.cpp-0.9.10-Preview-cpu','audio.cpp-0.9.9-vulkan','audio.cpp-0.9.8-cpu'}
+local stable=runtime.installed({
+  EnumerateSubdirectories=function(_,index) return builds[index+1] end,
+  file_exists=function() return true end,
+},'test')
+assert(#stable==1 and stable[1].directory==builds[2], 'preview or obsolete build in menu')
 local json=dofile(base.."/lib/json.lua")
 local w,click,rev,inserted,mark,stopped=480,nil,1,nil,nil,0
 local calls,project={},{}
@@ -88,7 +95,7 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01",bytes=8e9}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.9.0",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.9.1",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))

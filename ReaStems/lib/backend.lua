@@ -238,8 +238,7 @@ return function(r, directory, section)
     return J.read(root .. '/stems_cpp.log')
   end
   function self:request_engine(operation, update)
-    self.engine_update, self.cleanup = nil, nil
-    if operation ~= 'list' then self.releases = nil end
+    self.engine_update, self.cleanup, self.releases = nil, nil, nil
     start_component({action = 'engine', operation = operation, directory = update and update.directory,
       runtime_version = update and update.version,
       confirmed = update and update.confirmed,

@@ -27,6 +27,7 @@ function Open-AiYuE2DownloadResponse([Uri]$Uri,[long]$Offset,[scriptblock]$Pulse
     $request.AllowAutoRedirect=$false
     $request.Timeout=30000;$request.ReadWriteTimeout=180000
     $request.UserAgent='Ai-YuE2/2.0.0';$request.Headers['Accept-Encoding']='identity'
+    if($Uri.Host -eq 'api.github.com') { $request.Accept='application/octet-stream' }
     if($Offset -gt 0) {$request.AddRange($Offset)}
     $pending=$null;$returned=$false
     try {
@@ -117,7 +118,7 @@ function Receive-AiYuE2HttpsFile {
             return
         } catch {
             $permanent=$_.Exception.Message -match '^(AY2_PATH:|AY2_DOWNLOAD:|AIWIST_(?:JOB|SETUP)_CANCELLED$)'
-            if($permanent -or $attempt -eq $Attempts) {throw}
+            if($permanent -or $attempt -eq $Attempts -or (Test-ReaStemsForbidden $_.Exception)) {throw}
             # Dispose before waiting/retrying; no network stream survives cancellation.
         } finally {
             if($output) {$output.Dispose()}

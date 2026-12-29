@@ -12,7 +12,7 @@ function Read-ReaStemsRuntimeName([string]$App, [string]$Pointer = 'current') {
 }
 
 function Get-ReaStemsRuntime([string]$Shared, [string]$Name) {
-    if ($Name.Contains('..') -or $Name -cnotmatch '^audio\.cpp-(\d+\.\d+\.\d+(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?)-(cuda13\.3|cuda12\.4|vulkan|cpu)\z') {
+    if ($Name -match 'preview' -or $Name.Contains('..') -or $Name -cnotmatch '^audio\.cpp-(\d+\.\d+\.\d+(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?)-(cuda13\.3|cuda12\.4|vulkan|cpu)\z') {
         return
     }
     $tag = $Matches[1]
@@ -139,7 +139,13 @@ function Receive-ReaStemsRuntimeArchive($Asset, [string]$Archive, [long]$Done, [
         Write-AitEvent 'downloading' ('audio.cpp · '+$Asset.name) ($progress.offset+$bytes) $progress.total
     }
     try { Receive-AiYuE2HttpsFile $Asset.url $partial $Asset.bytes $pulse }
-    catch { Assert-AitNotCancelled; throw }
+    catch {
+        Assert-AitNotCancelled
+        if (-not $Asset.apiUrl -or -not (Test-ReaStemsForbidden $_.Exception)) { throw }
+        # The same GitHub asset, with the same expected length, hash and partial file.
+        Write-AitEvent 'downloading' ('HTTP 403 · GitHub API · '+$Asset.name) $Done $Total
+        Receive-AiYuE2HttpsFile $Asset.apiUrl $partial $Asset.bytes $pulse
+    }
     if (-not (Test-ReaStemsFile $partial $Asset)) {
         Move-Item -LiteralPath $partial -Destination ($partial+'.corrupt-'+[guid]::NewGuid().ToString('N'))
         throw ('Контрольная сумма audio.cpp не совпала: '+$Asset.name)
@@ -216,11 +222,11 @@ function Get-ReaStemsVariants($Hardware, [string]$Backend) {
 
 function Get-ReaStemsReleases([string]$Variant) {
     $headers = @{'User-Agent'='Ai-ReaStems';Accept='application/vnd.github+json'}
-    $response = Invoke-RestMethod 'https://api.github.com/repos/0xShug0/audio.cpp/releases?per_page=30' -Headers $headers -TimeoutSec 30
-    foreach ($item in @(Get-AudioCppStableReleases @($response) $script:ReaStemsMinimumAudioCpp)) {
+    $response = Get-ReaStemsReleaseData 'https://api.github.com/repos/0xShug0/audio.cpp/releases?per_page=30' $headers
+    foreach ($item in @(Get-AudioCppStableReleases $response.items $script:ReaStemsMinimumAudioCpp)) {
         Assert-AitNotCancelled
         try { $p = Get-YueReleasePackage $item $Variant } catch { continue }
-        @{version=$p.version; variant=$p.id; bytes=[long]($p.assets | Measure-Object bytes -Sum).Sum}
+        @{version=$p.version; variant=$p.id; fallback=$response.fallback; bytes=[long]($p.assets | Measure-Object bytes -Sum).Sum}
     }
 }
 
@@ -309,23 +315,40 @@ function Invoke-ReaStemsEngine($Config, [string]$App, [string]$State, $Catalog) 
         $variant = if ($requested -eq 'cuda') { $variants[0] } else { Resolve-YueRuntimeVariant $hardware $requested }
         if ($operation -eq 'list') {
             $releases = @(Get-ReaStemsReleases $variant)
-            return @{ok=$true;releases=$releases;message="Стабильных выпусков для $variant — $($releases.Count)."}
+            $message = if ($releases.Count -and $releases[0].fallback) {
+                "GitHub API (HTTP 403). Показан резервный выпуск audio.cpp $($releases[0].version) ($variant)."
+            } else { "Стабильных выпусков для $variant — $($releases.Count)." }
+            return @{ok=$true;releases=$releases;message=$message}
         }
         $query = if ($requested -eq 'auto') { 'auto' } else { $variant }
         $package = Get-ReaStemsRelease $query ([string]$Config.runtime_version) $hardware
         Assert-AitNotCancelled
+        $notice = if ($package.fallback) { 'GitHub API (HTTP 403). Использован резервный список. ' } else { '' }
+        if ($package.fallback -and -not $Config.runtime_version -and $current -and
+            $current.version -gt [version]$package.version -and (Test-ReaStemsRuntime $current $Catalog)) {
+            return @{ok=$true;message=$notice+"Сохранена более новая сборка audio.cpp $($current.tag). Обновления проверить не удалось."}
+        }
         if ($current -and ($current.name -eq $package.directory -or
             (-not $Config.runtime_version -and $current.variant -eq $package.id -and
                 $current.version -gt [version](($package.version -split '-', 2)[0]))) -and (Test-ReaStemsRuntime $current $Catalog)) {
-            if ($operation -eq 'install') { return Connect-ReaStemsBuild $shared $App $current $current $backend }
+            if ($operation -eq 'install') {
+                $result = Connect-ReaStemsBuild $shared $App $current $current $backend
+                $result.message = $notice + $result.message
+                return $result
+            }
+            if ($package.fallback) {
+                return @{ok=$true;message=$notice+"Установлена audio.cpp $($current.tag) ($($current.variant)). Обновления проверить не удалось."}
+            }
             return @{ok=$true;message="Установлена актуальная сборка audio.cpp $($current.tag) ($($current.variant))."}
         }
         if ($operation -eq 'check') {
             $size = [long]($package.assets | Measure-Object bytes -Sum).Sum
-            return @{ok=$true;latest=@{version=$package.version;variant=$package.id;bytes=$size};message="Доступна audio.cpp $($package.version) ($($package.id))."}
+            return @{ok=$true;latest=@{version=$package.version;variant=$package.id;bytes=$size};message=$notice+"Доступна audio.cpp $($package.version) ($($package.id))."}
         }
         $installed = Install-ReaStemsRuntime $shared $package $Catalog
-        return Connect-ReaStemsBuild $shared $App $installed $current $backend
+        $result = Connect-ReaStemsBuild $shared $App $installed $current $backend
+        $result.message = $notice + $result.message
+        return $result
     } finally {
         $store.ReleaseMutex()
         $store.Dispose()
