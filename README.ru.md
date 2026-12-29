@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Media/Ai_ReaStems_0.9.0_Boosty_1x1.png" width="640" alt="Ai ReaStems 0.9.0 для REAPER с моделью DeFormer-S и выбором отдельных барабанов">
+</p>
+
 # Ai ReaStems
 
 Ai ReaStems разделяет аудио на стемы прямо в REAPER. Выделите аудио на

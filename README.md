@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Media/Ai_ReaStems_0.9.0_Boosty_1x1.png" width="640" alt="Ai ReaStems 0.9.0 for REAPER with DeFormer-S and individual drum tracks">
+</p>
+
 # Ai ReaStems
 
 Ai ReaStems splits audio into stems right inside REAPER. Select audio on a
