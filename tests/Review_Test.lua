@@ -70,7 +70,7 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01"}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.7.1",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.8.0",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
@@ -191,6 +191,47 @@ local function test_settings()
   print(cases,'settings popup placements OK')
 end
 test_settings()
+-- Exercise the new settings panel without writing state or contacting GitHub.
+local function test_drum_updates()
+  local pending,commands=nil,{}
+  local initial=m.request_drum_engine
+  function m:request_drum_engine(op)
+    commands[#commands+1]=op
+    if op=='install' then pending=self.drum_update.version end
+  end
+  local popup,opened=r.ImGui_BeginPopup,r.ImGui_IsPopupOpen
+  r.ImGui_IsPopupOpen=function(_,id)return id=='settings_popup' end
+  r.my_getViewport=function()return -100,-100,1600,900 end
+  r.ImGui_BeginPopup=function()return true end
+  r.ImGui_CollapsingHeader=function(_,name)return name:match('stems%.cpp$')~=nil end
+  r.ImGui_TreeNode=function()return false end
+  local function offered(key)
+    for id in pairs(calls) do if id:find('##drum_'..key,1,true) then return true end end
+  end
+  for _,lang in ipairs({'en','ru'}) do
+    settings.language=lang
+    m.drum_previous,m.drum_update=nil,nil
+    local before=#commands
+    draw()
+    assert(#commands==before and offered('check') and not offered('install') and not offered('rollback'))
+    draw('##drum_check')
+    assert(commands[before+1]=='check')
+    m.drum_update={version='0.1.10',available=false,bytes=17010459}
+    draw()
+    assert(not offered('install'))
+    m.drum_update={version='1.0.0',available=true,bytes=17010459}
+    draw('##drum_install')
+    assert(commands[before+2]=='install' and pending=='1.0.0')
+    m.drum_update,m.drum_previous=nil,'0.1.10'
+    draw('##drum_rollback')
+    assert(commands[before+3]=='rollback')
+  end
+  m.request_drum_engine=initial
+  m.drum_previous=nil
+  r.ImGui_BeginPopup,r.ImGui_IsPopupOpen=popup,opened
+  print('Manual DrumSep check, availability, install and rollback buttons OK')
+end
+test_drum_updates()
 m.split_model='deformer_s'
 draw('##select_all')
 local flags=m.split_outputs.deformer_s

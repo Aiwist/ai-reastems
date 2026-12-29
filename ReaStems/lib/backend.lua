@@ -48,9 +48,21 @@ return function(r, directory, section)
   local ready_files, last_scan = {}, -math.huge
   local kit = 'mdx23c_drumsep'
   self.repair_models = {}
+  self.drum_spec = catalog.drum_runtime
   local function drum_runtime_present()
+    local state = J.load_json(root .. '/runtime/stems-current.json')
     local spec = catalog.drum_runtime
+    self.drum_previous = nil
+    if type(state) == 'table' and state.schema == 1 and type(state.current) == 'table' then
+      spec = state.current
+      if type(state.previous) == 'table' then self.drum_previous = state.previous.version end
+    end
+    if type(spec.version) ~= 'string' or not spec.version:match('^%d+%.%d+%.%d+$') or
+       spec.root ~= 'runtime/stems-v' .. spec.version or type(spec.files) ~= 'table' or
+       #spec.files < 4 or #spec.files > 128 then return false end
+    self.drum_spec = spec
     for _, part in ipairs(spec.files) do
+      if type(part) ~= 'table' or type(part.file) ~= 'string' or not part.file:match('^[%w_][%w_.%-]*$') then return false end
       local f = io.open(root .. '/' .. spec.root .. '/' .. part.file, 'rb')
       if not f then return false end
       local size = f:seek('end')
@@ -195,6 +207,7 @@ return function(r, directory, section)
     local id = r.genGuid():gsub('[^%x]', '')
     local work = root .. '/stems_jobs/' .. id
     r.RecursiveCreateDirectory(work, 0)
+    self.last_action = config.action
     self.job = {id = id, work = work, action = config.action, operation = config.operation, model = config.model, started = r.time_precise()}
     self.error, self.warning, self.cancel_requested, self.progress = nil, nil, false, 0
     self.windows_done, self.windows_total, self.indeterminate = nil, nil, false
@@ -211,6 +224,18 @@ return function(r, directory, section)
     assert(catalog.models[id], 'Неизвестная модель.')
     start_component({action = 'install', model = id, folder = storage.model_folder,
       existing_weights = id == kit and ready_files[id] or nil})
+  end
+  function self:request_drum_engine(operation)
+    local latest = self.drum_update
+    if operation == 'install' then
+      assert(latest and latest.available, 'Сначала проверьте обновления stems.cpp.')
+    end
+    self.drum_update = nil
+    start_component({action='drum_engine', model=kit, operation=operation, language=self.language,
+      runtime_version=operation=='install' and latest.version or nil})
+  end
+  function self:drum_log()
+    return J.read(root .. '/stems_cpp.log')
   end
   function self:request_engine(operation, update)
     self.engine_update, self.cleanup = nil, nil
@@ -430,7 +455,7 @@ return function(r, directory, section)
     return {
       app = 'Ai ReaStems', version = manifest.version, reaper = r.GetAppVersion(), os = r.GetOS(),
       engine = direct and 'stems.cpp' or engine.version and ('audio.cpp ' .. engine.version),
-      drumsep = (direct or (job and job.split_kit)) and catalog.drum_runtime.version or nil,
+      drumsep = (direct or (job and job.split_kit)) and self.drum_spec.version or nil,
       variant = direct and 'vulkan/cpu' or engine.variant, backend = direct and self.kit_device or mode, storage_mode = storage.mode, phase = phase,
       model = job and job.model or self.split_model, action = job and job.action,
       job_id = job and job.id, error = tostring(problem or ''),
@@ -482,7 +507,8 @@ return function(r, directory, section)
   if #pending == 32 and pending:match('^%x+$') then
     local work = root .. '/stems_jobs/' .. pending
     local cfg = J.load_json(work .. '/config.json', {})
-    if cfg.id == pending and (cfg.action == 'engine' or cfg.action == 'install') then
+    if cfg.id == pending and (cfg.action == 'engine' or cfg.action == 'install' or cfg.action == 'drum_engine') then
+      self.last_action = cfg.action
       self.job = {id = pending, work = work, action = cfg.action, operation = cfg.operation, model = cfg.model, started = r.time_precise()}
       self.phase = 'running'
     else
@@ -552,7 +578,11 @@ return function(r, directory, section)
               self.engine_revision = (self.engine_revision or 0) + 1
               if job.operation == 'attach' then self.message = nil end
             end
+          elseif job.action == 'drum_engine' and result.ok then
+            self.drum_update = result.latest
+            if result.version then self.repair_models[kit] = nil end
           elseif job.action == 'install' and result.ok then
+            if job.model == kit then self.drum_update = nil end
             self.repair_models[job.model] = nil
           end
           refresh_models(true)

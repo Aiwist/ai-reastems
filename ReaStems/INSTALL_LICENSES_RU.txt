@@ -1,4 +1,4 @@
-Ai ReaStems 0.7.1 — сведения о компонентах
+Ai ReaStems 0.8.0 — сведения о компонентах
 
 Код Ai ReaStems (Aiwist) распространяется под Apache License 2.0.
 Модули общей установки audio.cpp переиспользованы из Ai YuE2.
@@ -15,8 +15,9 @@ https://github.com/cfillion/reaimgui
 Шрифты Inter и JetBrains Mono используют SIL Open Font License 1.1.
 Значок настройки взят из Lucide. Тексты лицензий лежат в папке licenses.
 
-MDX23C DrumSep устанавливается по запросу вместе со stems.cpp 0.1.10
-для Windows x64 (Vulkan и CPU). Уведомления и лицензии компонентов
+MDX23C DrumSep устанавливается по запросу вместе со stems.cpp для Windows
+x64 (Vulkan и CPU). Начальная версия 0.1.10. Обновления доступны вручную
+из официальных стабильных выпусков. Уведомления и лицензии компонентов
 остаются рядом с движком в папке данных. Лицензия движка — MIT.
 В репозитории весов лицензия модели не указана.
 https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10

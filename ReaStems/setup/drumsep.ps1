@@ -1,8 +1,9 @@
 ﻿# Optional MDX23C runtime. It is independent of the shared audio.cpp registry.
-function Test-DrumRuntime([string]$Directory) {
+function Test-DrumRuntime([string]$Directory,$Spec=$catalog.drum_runtime) {
+    if(-not $Spec.files.Count){return $false}
     Assert-AitOrdinaryPath $Directory
     if(-not [IO.Directory]::Exists($Directory)){return $false}
-    $list=$catalog.drum_runtime.files
+    $list=$Spec.files
     if([IO.Directory]::GetFileSystemEntries($Directory).Length -ne $list.Count){return $false}
     foreach($part in $list){
         Assert-AitNotCancelled
@@ -12,12 +13,11 @@ function Test-DrumRuntime([string]$Directory) {
     }
     return $true
 }
-function Install-DrumRuntime {
-    $spec=$catalog.drum_runtime
+function Install-DrumRuntime($Spec=$catalog.drum_runtime) {
     $dest=Join-Path $root $spec.root
     $mutex=Lock-NativeModel $dest
     try {
-        if(Test-DrumRuntime $dest){return}
+        if(Test-DrumRuntime $dest $Spec){return}
         $stage=$dest+'.install-'+$id
         $saved=$dest+'.damaged-'+$id
         $cacheDir=Join-Path $root 'downloads'
@@ -26,6 +26,11 @@ function Install-DrumRuntime {
         [void][IO.Directory]::CreateDirectory($cacheDir)
         [void][IO.Directory]::CreateDirectory($stage)
         Add-Type -AssemblyName System.IO.Compression.FileSystem
+        # A newer official release can contain different CPU DLLs. Derive a
+        # manifest only from the two ZIPs verified against GitHub's SHA-256.
+        $discover=-not $Spec.files.Count
+        $unpacked=0L
+        $members=@{}
         foreach($archive in $spec.archives){$script:DownloadTotal+=[long]$archive.bytes}
         foreach($archive in $spec.archives){
             $zipPath=Join-Path $cacheDir $archive.file
@@ -34,17 +39,28 @@ function Install-DrumRuntime {
             $script:DownloadDone+=[long]$archive.bytes
             $zip=[IO.Compression.ZipFile]::OpenRead($zipPath)
             try{
-                foreach($part in $spec.files){
+                foreach($member in $zip.Entries){
                     Assert-AitNotCancelled
-                    $member=$zip.GetEntry($part.file)
-                    if(-not $member){continue}
-                    if($member.Length -ne $part.bytes -or $part.file -cnotmatch '^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$'){throw 'Неверный файл в архиве stems.cpp.'}
-                    [IO.Compression.ZipFileExtensions]::ExtractToFile($member,(Join-Path $stage $part.file))
+                    $name=$member.FullName
+                    if(-not (Test-DrumFileName $name)){continue}
+                    if(-not $discover -and $name -cnotin $Spec.files.file){continue}
+                    $unpacked+=$member.Length
+                    if($members.ContainsKey($name) -or $members.Count -ge 128 -or $member.Length -le 0 -or
+                       $member.Length -gt 256MB -or $unpacked -gt 512MB){throw 'Неверный файл в архиве stems.cpp.'}
+                    $members[$name]=$true
+                    $path=Join-Path $stage $name
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($member,$path)
+                    if($discover){
+                        $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+                        $Spec.files+=@([pscustomobject]@{file=$name;bytes=$member.Length;sha256=$hash})
+                    }
                 }
             }finally{$zip.Dispose()}
         }
         Write-AitEvent 'checking' 'Проверка компонентов stems.cpp…'
-        if(-not (Test-DrumRuntime $stage)){throw 'Компоненты stems.cpp не прошли проверку SHA-256.'}
+        Assert-DrumSpec $Spec
+        if(-not (Test-DrumRuntime $stage $Spec)){throw 'Компоненты stems.cpp не прошли проверку SHA-256.'}
+        Confirm-DrumCli $stage $Spec
         Assert-AitNotCancelled
         $replace=[IO.Directory]::Exists($dest)
         if($replace){[IO.Directory]::Move($dest,$saved)}

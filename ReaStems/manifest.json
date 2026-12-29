@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "app": "Ai ReaStems",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "files": {
-    "Aiwist_ReaStems.lua": "d045bcbf83b32f0d2a003f51fdd8a1bad0ca82c03fc53b8ae6404e09168f264b",
-    "compat/Aiwist_Stems.lua": "8f9e3e0cca9fb1f740651c987942a76e9c9f87033bd7c3fcaaccf58e047fd971",
+    "Aiwist_ReaStems.lua": "9b80cc0673edcb401e61e7ff88f9a7f252e3b938562c8628841671b4a5ff8743",
+    "compat/Aiwist_Stems.lua": "ad5eb46cf39d307a13a48b75def6fc007e51c93884ab86e276e8b08a78242dbc",
     "fonts/Inter_18pt-Bold.ttf": "30a5c45ec23a594af2effe8d3b589ad22c2dede27441050a1604d00ff82fd0dc",
     "fonts/Inter_18pt-Light.ttf": "f0e82b52327efcb68e1b181019ad81d6773bc5ee2addb0b3588d5712740054cd",
     "fonts/Inter_18pt-Regular.ttf": "3e5f90a0138b38de4cf4d779ad78391974ea1df776b9164842bdcbb60ce383c5",
@@ -12,9 +12,9 @@
     "fonts/JetBrainsMono-Medium.ttf": "23d57b8a635d023c3717a9c7ac1721199d0f8c6fe4b06d4d5ba3af2170fcbaa2",
     "fonts/JetBrainsMono-Regular.ttf": "b6b1ff4ddefe36d7f2a6174e1d001cab374e594519ee9049af028d577b64c5f5",
     "fonts/lucide.ttf": "008e877bcb61dcefec75161793df2e1a872f9ec1bd23d97824a1a274c583e294",
-    "INSTALL_LICENSES_RU.txt": "5672b856ae02e8499616fd61663c3d995918270cb17af259c21665f854905d85",
+    "INSTALL_LICENSES_RU.txt": "f39523c72e3493546671375732c7d57158dd1e2cb4078d48777fed4490dc895e",
     "lib/audio_cpp_runtime.lua": "e3d42fb0eb1428f1c67d12e785c7be9bcdda585f2b568f361a9a44c5e2e92c97",
-    "lib/backend.lua": "baf4b8aca2d04d8f16f095fb18c338f98c556b44966ec3e2524b594d9c2d3eec",
+    "lib/backend.lua": "4248b8c33ab10cc85698f5f62407dac92c82eda62c66f1e635461434241e2354",
     "lib/drum_source.lua": "74d9d4c48478900510c01f8be0cf44ccc3c4de554f58c9a09aba91d96bea8e49",
     "lib/gui_context.lua": "56aaa291f7db0d7851415ac04c201b4c0e5518b32cc644fc1eceda4a3ec1f18e",
     "lib/hidden_runner.lua": "36be4eb5d666690803be04e1482a4c0eb477bd35593d33d71fa5fb1b5b15cfac",
@@ -23,7 +23,7 @@
     "lib/stem_audio.lua": "acb4f0c7f239ee486b1607f5896e014a81e59eb46ff5a94f7c15a00b73a7e717",
     "lib/storage.lua": "5b7ee7919abbcb61e49c089a2e19bfe7da1b74dd3cef07c369e1dc5869ff8f54",
     "lib/support_zip.lua": "9f889aca9f222c03fbf5f61cfd4362370644692690a6e317bcc7cb47d48da54e",
-    "lib/ui.lua": "b47708265ae4c78cb8b4c78adf7c95eed32fcdfa32b673bc92e0c38e0eabd4d1",
+    "lib/ui.lua": "521068a601e82dd673c0e774ade1e2c5a018da98e0479951203b2154cf366705",
     "lib/ui_vectors.lua": "481ebf0bd7189367bbe92d30380a61a9f63e46c3569af728a2bba4871908402d",
     "lib/windows_paths.lua": "65a2c178e387c30b95bad3fe8fadfbf60f541abf482b6e6713131b8855952fec",
     "licenses/AiReaStems-APACHE-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -35,9 +35,10 @@
     "Register_Ai_ReaStems.lua": "dd690cc3630673b8e3d4a4bd77e308b319694b7159b0a2ae1ec4000ca0467a39",
     "setup/audio_cpp_runtime.ps1": "0a88874facc44d128ca61df8a980ce72211ec890491c7f08bc91f3d192885f30",
     "setup/audio_cpp_shared.ps1": "a2e566c1b2dc320e045e1af2be36b9e9ba73f6f41e8071a10b08d39aad5bed0d",
-    "setup/common.ps1": "b4ec776772ec9a496b64df51247cc8bd5a7740eaa2bbd53c5d5ab0f37dab7ecf",
+    "setup/common.ps1": "200a2b6cc7c5b7e5d1e31396fb317b49cc0ff7c6e942b82078d0714e8bd84461",
     "setup/download_progress.ps1": "859bb0d35a142f0399e489e4f183c4ec5ac65392187626ee754a55811eba51b7",
-    "setup/drumsep.ps1": "1f4627a53c79e897f03072356c42d411a636a2857994b8d7fd49389504621a41",
+    "setup/drum_runtime.ps1": "83f2a82ad11b99cf78fee194fcfc53121fc2645b097f65f57a0a407b7b55debd",
+    "setup/drumsep.ps1": "71929ab20c0184eb83405177da521f6904c5af132ac6c171390f043e20de5e05",
     "setup/file_safety.ps1": "805ea42d5afa17f935ed7f544758412d6f3ee3e26644270a6e6a5bae2b0eaa76",
     "setup/gpu_probe.ps1": "6f67b491daa196ee60eee150b5d5fd7ba794168b9064de940052cb9ce2bf4321",
     "setup/launch.ps1": "5040ff270f4ff61f016876a83ef37545feffabe054d0d5638a48a95adaa16bc1",
@@ -46,6 +47,6 @@
     "setup/runtime_release.ps1": "689a89885d4c696a830712cf56a01c4e2a7aa6e55742eca2ecfe59a04a9ca1bb",
     "setup/storage_codec.ps1": "7b1b518512e224322810d38423d8613733ae46c3174a9a90206503d20c98dada",
     "setup/verified_download.ps1": "0d44de018e9b8540458d3de3ca2182cbbedcfd8b7f346e4a31c6a01b6ab5827e",
-    "setup/worker.ps1": "420c5f271ebcd46ec30b76adb32eddc0ad7cd22409a87cb6e999f31fe2203dd9"
+    "setup/worker.ps1": "66e2d8561eedcb158c04dc4288163b344845fa5a1682253ba18ef94a44aa0b6f"
   }
 }

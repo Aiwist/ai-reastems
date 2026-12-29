@@ -70,6 +70,19 @@ If no kit pieces are selected, the script skips the folder.
 The stages cache their results separately. The shared audio.cpp build and its
 GPU settings stay in place.
 
+### Updating stems.cpp
+
+In **Settings → Drum separation engine · stems.cpp**, select **Check for updates**.
+Ai ReaStems checks the [stable GitHub release](https://github.com/betweentwomidnights/stems.cpp/releases/latest)
+on demand. If a newer build is available, **Update to …** shows its version
+and download size.
+
+The updater downloads Core and Vulkan for Windows x64, verifies the SHA-256
+digests and checks the command line interface before switching builds.
+Use **Restore version …** to switch back to the previous local build offline.
+Updates leave DrumSep weights and audio.cpp settings intact. See **stems.cpp log**
+for details.
+
 ## Installation via ReaPack
 
 1. Install [ReaPack](https://reapack.com) if you don't have it.
@@ -94,7 +107,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.7.1_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.8.0_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.

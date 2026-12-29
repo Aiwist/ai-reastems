@@ -270,7 +270,7 @@ local function draw_engine_settings(c)
   local caption = update and ui_text("Установить ","Install ") .. build_label(update) or
     ui_text("Установить / обновить audio.cpp", "Install / update audio.cpp")
   if button(caption,caption) then request("install", {variant=draft,version=update and update.version}) end
-  if module.message and (not module.job or module.job.action=="engine") then
+  if module.message and module.last_action=="engine" then
     reaper.ImGui_TextColored(c, module.error and TK.red or TK.text_muted, ui_text("Состояние", "Status"))
     muted_text(c, module.message, true)
   end
@@ -322,6 +322,49 @@ local function draw_engine_settings(c)
     reaper.ImGui_TextWrapped(c, log_text)
     reaper.ImGui_TreePop(c)
   else log_text=nil end
+  return true
+end
+
+local drum_log
+local function draw_drum_settings(c)
+  if not reaper.ImGui_CollapsingHeader(c, ui_text("Движок разделения барабанов · stems.cpp", "Drum separation engine · stems.cpp")) then return end
+  local ready = module.kit_runtime_ready
+  if ready then
+    reaper.ImGui_TextColored(c, TK.green, "stems.cpp " .. module.drum_spec.version .. " · Vulkan / CPU")
+    if reaper.ImGui_IsItemHovered(c) then
+      reaper.ImGui_SetTooltip(c, module.storage.root .. "/" .. module.drum_spec.root)
+    end
+  else
+    muted_text(c, ui_text("Движок устанавливается вместе с MDX23C DrumSep.", "The engine is included when you install MDX23C DrumSep."), true)
+  end
+  local function button(op, ru, en)
+    if reaper.ImGui_Button(c, ui_text(ru,en) .. "##drum_" .. op, -1, ui_size(29)) then
+      drum_log = nil
+      action(function() module:request_drum_engine(op) end)
+    end
+  end
+  reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required == true)
+  button("check", "Проверить обновления", "Check for updates")
+  local update = module.drum_update
+  if update and update.available then
+    local suffix = " " .. update.version .. string.format(" · %.1f MB", update.bytes / 1e6)
+    button("install", (ready and "Обновить до" or "Установить") .. suffix,
+      (ready and "Update to" or "Install") .. suffix)
+  end
+  if module.drum_previous then
+    button("rollback", "Вернуть версию " .. module.drum_previous, "Restore version " .. module.drum_previous)
+  end
+  reaper.ImGui_EndDisabled(c)
+  if module.message and module.last_action=="drum_engine" then
+    muted_text(c, module.message, true)
+  end
+  if reaper.ImGui_TreeNode(c, ui_text("Журнал stems.cpp", "stems.cpp log")) then
+    if reaper.ImGui_Button(c, ui_text("Обновить журнал","Refresh log") .. "##drum_log", -1, ui_size(29)) or not drum_log then
+      drum_log = module:drum_log() or "—"
+    end
+    reaper.ImGui_TextWrapped(c, drum_log)
+    reaper.ImGui_TreePop(c)
+  else drum_log = nil end
   return true
 end
 
@@ -900,7 +943,7 @@ local function draw_actions(c,model,marked,count)
   local runtime="audio.cpp "..(engine.version or "—")
   local device=module:device()=="cpu" and "CPU" or variant_label(engine.variant)
   if direct then
-    runtime="stems.cpp "..backend.models.drum_runtime.version
+    runtime="stems.cpp "..module.drum_spec.version
     device=module.kit_device=="cpu" and "CPU" or "Vulkan / CPU"
     if module.review and module.review.backend=="vulkan" then device="Vulkan" end
   elseif model and module:split_kit(model) then
@@ -1088,8 +1131,10 @@ local function draw_settings(c)
     reaper.ImGui_Dummy(c, 1, 5)
     draw_settings_models(c)
     local engine_open = draw_engine_settings(c)
+    local drums_open = draw_drum_settings(c)
     draw_storage_settings(c)
-    if module.message and not (engine_open and (not module.job or module.job.action=="engine")) then muted_text(c, module.message, true) end
+    local shown = (engine_open and module.last_action=="engine") or (drums_open and module.last_action=="drum_engine")
+    if module.message and not shown then muted_text(c, module.message, true) end
     draw_support(c, "settings")
     if module:busy() and module.job and module.job.action ~= "separate" then
       reaper.ImGui_ProgressBar(c, module.progress or 0, -1, 0)

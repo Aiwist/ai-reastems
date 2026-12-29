@@ -9,6 +9,7 @@ $env:PSModulePath=$PSHOME+'\Modules'
 . (Join-Path $PSScriptRoot 'verified_download.ps1')
 . (Join-Path $PSScriptRoot 'audio_cpp_runtime.ps1')
 . (Join-Path $PSScriptRoot 'drumsep.ps1')
+. (Join-Path $PSScriptRoot 'drum_runtime.ps1')
 $app=Split-Path -Parent $PSScriptRoot
 $root=[IO.Path]::GetFullPath($StateRoot).TrimEnd('\')
 $work=[IO.Path]::GetFullPath($WorkDir).TrimEnd('\')
@@ -23,9 +24,10 @@ $env:AIT2_JOB_ID=$id
 $env:AIT2_JOB_DIR=$work
 function Complete-AiReaStems($Value){
     $Value.job_id=$id
-    if($config.action -eq 'engine' -and $Mode -eq 'Run'){
+    if($config.action -in @('engine','drum_engine') -and $Mode -eq 'Run'){
         try {
-            $logPath=Join-Path $root 'audio_cpp.log'
+            $logName=if($config.action -eq 'drum_engine'){'stems_cpp.log'}else{'audio_cpp.log'}
+            $logPath=Join-Path $root $logName
             Assert-AitOrdinaryPath $logPath
             $line=('{0:u}  {1}  {2}  {3}' -f [datetime]::UtcNow,$config.operation,$config.variant,$Value.message)
             $history=if([IO.File]::Exists($logPath)){@(Get-Content -LiteralPath $logPath -Encoding UTF8 -Tail 99)}
@@ -288,7 +290,14 @@ try{
         Complete-AiReaStems (Invoke-ReaStemsEngine $config $app $root $catalog)
         return
     }
+    if($config.action -ceq 'drum_engine'){
+        Complete-AiReaStems (Invoke-DrumEngine $config)
+        return
+    }
     $entry=Get-ModelEntry $config.model $catalog
+    if($entry.engine -ceq 'stems.cpp' -or $config.split_kit -eq $true){
+        $catalog.drum_runtime=(Read-DrumState).current
+    }
     if($config.action -ceq 'install'){Install-Model $config $entry}
     elseif($config.action -ceq 'separate'){Invoke-Separation $config $entry}
     else{throw 'Неизвестное задание Ai ReaStems.'}
