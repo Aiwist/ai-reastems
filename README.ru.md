@@ -7,6 +7,8 @@ Ai ReaStems разделяет аудио на стемы прямо в REAPER. 
 
 English version: [README.md](README.md)
 
+[Установщик для Windows](https://github.com/Aiwist/ai-reastems/releases/latest) · [Установка через ReaPack](#установка-через-reapack) · [Главное окно](https://github.com/Aiwist/ai-reastems/blob/main/Media/screenshots/main-window.png) · [Настройки](https://github.com/Aiwist/ai-reastems/blob/main/Media/screenshots/settings.png)
+
 ## Возможности
 
 - Разделение записи на 12 групп инструментов с DeFormer.
@@ -129,7 +131,14 @@ ReaPack ставит скрипт, шрифты и лицензии. При за
 `Aiwist_ReaStems.lua` через **New action → Load ReaScript**.
 
 Ai ReaStems — новое имя Ai Stems. При обновлении скрипт читает прежние
-настройки. Для моделей в старом формате stems.cpp потребуются соответствующие GGUF audio.cpp.
+настройки.
+
+### Переход с 0.2.6
+
+Для миксов и вокала установите модели в формате audio.cpp в разделе **Настройки → Модели**.
+Старые веса HTDemucs, HTDemucs 6s и Mel-Band RoFormer для stems.cpp не подходят.
+Подходящие модели audio.cpp и веса DrumSep можно использовать повторно.
+В каталоге 0.9.0 нет HTDemucs FT и моделей очистки аудио.
 
 ## Папки и модели
 

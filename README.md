@@ -7,6 +7,8 @@ below the source or at the end of the project.
 
 Russian version: [README.ru.md](README.ru.md)
 
+[Windows installer](https://github.com/Aiwist/ai-reastems/releases/latest) · [Install via ReaPack](#installation-via-reapack) · [Main window](https://github.com/Aiwist/ai-reastems/blob/main/Media/screenshots/main-window.png) · [Settings](https://github.com/Aiwist/ai-reastems/blob/main/Media/screenshots/settings.png)
+
 ## Features
 
 - Split a mix into up to 12 instruments with DeFormer.
@@ -124,7 +126,14 @@ For manual installation, copy the contents of `ReaStems/` into
 `Aiwist_ReaStems.lua` through **New action → Load ReaScript**.
 
 Ai ReaStems is the new name of Ai Stems. On update the script reads the
-previous settings. Models prepared specifically for stems.cpp have a different file layout.
+previous settings.
+
+### Upgrading from 0.2.6
+
+Open **Settings → Models** to install audio.cpp weights for mixes and vocals.
+The previous stems.cpp weights for HTDemucs, HTDemucs 6s and Mel-Band RoFormer
+are incompatible. Compatible audio.cpp models and DrumSep weights can be reused.
+The 0.9.0 catalog no longer includes HTDemucs FT or the audio cleanup models.
 
 ## Folders and models
 
