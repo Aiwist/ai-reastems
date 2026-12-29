@@ -2,7 +2,7 @@
 
 Ai ReaStems splits audio into stems right inside REAPER. Select audio on a
 track, pick a model and choose which stems to add to the project. Processing
-runs locally through audio.cpp. Every selected stem appears on its own track
+runs locally with audio.cpp for mixes and vocals and stems.cpp for drum kits. Every selected stem appears on its own track
 below the source or at the end of the project.
 
 Russian version: [README.ru.md](README.ru.md)
@@ -43,10 +43,28 @@ SHA-256 before processing. DeFormer weights are licensed under CC BY-NC 4.0.
 | BS-RoFormer SW | drums, bass, vocals, guitar, piano, other | 188 MB |
 | Mel-Band RoFormer | vocals, instrumental | 457 MB |
 | BS-RoFormer ep368 | vocals, instrumental | 173 MB |
+| MDX23C DrumSep | kick, snare, toms, hi-hat, ride, crash | 438 MB |
 
 DeFormer provides separate acoustic and electric guitar stems, piano and keys,
 strings, winds, pitched percussion, sitar, effects, drums, bass and vocals.
-Drum kit separation is available through DrumSep in Ai Transcriber Plus.
+
+### Drum kits
+
+Install **MDX23C DrumSep** under **Settings → Drums**. The first install downloads
+the [official stems.cpp 0.1.10 build](https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10)
+for Windows x64 (Core and Vulkan, 17 MB total) to the script data folder.
+Ai ReaStems verifies the files and reuses matching [DrumSep weights](https://huggingface.co/thepatch/mdx23c-drumsep-GGUF)
+when available. The weights have no stated license in the model repository.
+
+- **Drum loop or isolated drums** — select MDX23C DrumSep directly. Choose Auto
+  (Vulkan or CPU) or force CPU. This mode works without audio.cpp.
+- **Full mix** — pick a mix model and enable **Split into drum kit pieces**.
+  First, audio.cpp extracts the drums. DrumSep then splits only that stem.
+  The six kit pieces replace the combined drums track. Select the pieces and
+  other instruments to keep. Leave the switch off for the original mix stems.
+
+The stages cache their results separately. The shared audio.cpp build and its
+GPU settings stay in place.
 
 ## Installation via ReaPack
 
@@ -72,7 +90,7 @@ install a model in Settings.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.6.0_Windows.zip` from the **Releases** section.
+Download `Ai_ReaStems_Setup_0.7.0_Windows.zip` from the **Releases** section.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.

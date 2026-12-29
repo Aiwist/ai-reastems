@@ -80,6 +80,15 @@ function New-SeparationCounter([string]$Family, [long]$Frames, [int]$SampleRate)
 }
 
 function Update-SeparationCounter([hashtable]$Counter, [string]$Line) {
+    if ($Counter.family -ceq 'mdx23c_drumsep' -and $Line -cmatch '^\[stems\] segment (\d+)/(\d+)\s*$') {
+        $segment=[long]$Matches[1]
+        $total=[long]$Matches[2]
+        if ($segment -ge 1 -and $segment -le $total) {
+            $Counter.count=$total
+            $Counter.completed=$segment-1
+        }
+        return
+    }
     if ($Line -cnotmatch '^\[(?:TRACE|TIMING)[^\]]*\]\s+(deformer|bs_roformer|mel_band_roformer)\.(istft_ms|session\.frames|session\.step)\s+([0-9]+)(?:\.[0-9]+)?\s*$') { return }
     if ($Matches[1] -cne $Counter.family) { return }
     if ($Matches[2] -eq 'istft_ms') {

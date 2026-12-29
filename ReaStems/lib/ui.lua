@@ -153,6 +153,7 @@ local function mono_text(c, color, text)
   pop_font(c, pushed)
 end
 
+local kit_id = "mdx23c_drumsep"
 local function model_label(model)
   return backend.models.models[model].label
 end
@@ -447,6 +448,8 @@ end
 
 -- A channel keeps its colour across models, waveforms and the review screen.
 local channels={
+  kick=0xFF947EFF, snare=0xF5C675FF, toms=0xCBDE89FF,
+  hh=0x73E2DAFF, ride=0x91C9FFFF, crash=0xB49BFFFF,
   drums=0xFF947EFF, bass=0xB49BFFFF, vocals=0x73E2DAFF, piano=0xF5C675FF,
   ac_guitar=0x91C9FFFF, e_guitar=0xF69DCCFF, guitar=0x91C9FFFF, wind=0x87DFA3FF,
   pitched_perc=0xFFA667FF, keys=0x92ACFFFF, sitar=0xE2B1F9FF, sfx=0x65D1F8FF,
@@ -574,7 +577,8 @@ local function draw_model(c,compact)
   if not processing then module.split_model=selected or installed[1] end
   local id=processing and module.job.model or module.split_model
   if module.review then
-    local text=model_label(id).."    ·    "..(module.review.backend or ""):upper()
+    local text=model_label(id)..(module.review.split_kit and " + DrumSep" or "").."    ·    "..(module.review.backend or ""):upper()
+    if module.review.kit_backend then text=text.." + "..module.review.kit_backend:upper() end
     if module.review.cached then text=text..t("    ·    Из кэша","    ·    Cached") end
     mono_text(c,TK.text_muted,text)
     return id
@@ -607,7 +611,19 @@ local function draw_model(c,compact)
   end
   if inline then r.ImGui_SameLine(c,first+gap,0)
   else muted_text(c,t("Устройство","Device"),false) end
-  draw_device(c)
+  if id==kit_id then
+    local auto=t("Авто · Vulkan / CPU","Auto · Vulkan / CPU")
+    r.ImGui_SetNextItemWidth(c,-1)
+    if r.ImGui_BeginCombo(c,"##kit_device",module.kit_device=="cpu" and "CPU" or auto) then
+      for _,device in ipairs({"auto","cpu"}) do
+        if r.ImGui_Selectable(c,device=="cpu" and "CPU" or auto,module.kit_device==device) then
+          module.kit_device=device
+          module:save_settings()
+        end
+      end
+      r.ImGui_EndCombo(c)
+    end
+  else draw_device(c) end
   r.ImGui_EndDisabled(c)
   return id
 end
@@ -681,7 +697,30 @@ local function result_row(c,stem,index,w,checked)
 end
 
 local function draw_outputs(c,model,marked,compact)
-  local names=module:stem_names(model)
+  local split=module:split_kit(model)
+  if not module.review and backend.models.models[model].category=="mix" then
+    local available=module:stem_registration(kit_id)~=nil
+    local disabled=module:busy() or module.storage.restart_required or not available
+    local w,h=r.ImGui_GetContentRegionAvail(c),u(28)
+    local caption=t("Разделить на элементы установки","Split into drum kit pieces")
+    r.ImGui_BeginDisabled(c,disabled)
+    local hit,hover,dl,x,y=surface(c,"split_kit",w,h)
+    if hit and not disabled then
+      split=not split
+      module.kit_enabled[model]=split
+      module:save_settings()
+    end
+    label(dl,FONT.inter_reg,13,x,y+h/2,hover and TK.text or TK.text_muted,fit(c,FONT.inter_reg,13,caption,w-u(36)))
+    toggle(dl,x+w-u(11),y+h/2,split,available and TK.accent or TK.text_faint)
+    r.ImGui_EndDisabled(c)
+    if not available then
+      muted_text(c,t("Установите MDX23C DrumSep в настройках.","Install MDX23C DrumSep in Settings."),true)
+    elseif hover then
+      r.ImGui_SetTooltip(c,t("DrumSep разделит стем барабанов на шесть элементов. Выберите нужные дорожки ниже.",
+        "DrumSep replaces the drums stem with six kit pieces. Select the tracks to keep below."))
+    end
+  end
+  local names=module:stem_names(model,split)
   local total=#names
   local function count()
     local n=0
@@ -793,7 +832,9 @@ local function draw_messages(c)
 end
 
 local function draw_actions(c,model,marked,count)
+  local direct=model==kit_id
   local engine,ready=module:engine()
+  if direct then ready=module:stem_registration(kit_id)~=nil end
   local reviewing=module.review~=nil
   local processing=module:busy() and not reviewing
   local blocked=module.storage.restart_required==true
@@ -828,11 +869,11 @@ local function draw_actions(c,model,marked,count)
       r.ImGui_SameLine(c,0,u(7))
       bw=width-u(82)
     end
-    local setup=not ready and not reviewing
+    local setup=not direct and not ready and not reviewing
     local text=reviewing and t("Вставить в проект","Insert into project").."##insert" or
       setup and t("Подключить audio.cpp","Set up audio.cpp").."##engine" or
       t("Разделить на стемы","Separate stems").."##separate"
-    local disabled=blocked or (not setup and (not model or not module.binding or module.selection_issue~=nil or count==0))
+    local disabled=blocked or (direct and not ready and not reviewing) or (not setup and (not model or not module.binding or module.selection_issue~=nil or count==0))
     r.ImGui_BeginDisabled(c,disabled)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_Button(),TK.accent)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_ButtonHovered(),lerp_u32(TK.accent,TK.text,.15))
@@ -858,7 +899,20 @@ local function draw_actions(c,model,marked,count)
   r.ImGui_DrawList_AddCircleFilled(dl,x+u(4),cy,u(3),ready and TK.accent or TK.text_faint)
   local runtime="audio.cpp "..(engine.version or "—")
   local device=module:device()=="cpu" and "CPU" or variant_label(engine.variant)
-  if module.review and module.review.backend=="cpu" then device="CPU" end
+  if direct then
+    runtime="stems.cpp "..backend.models.drum_runtime.version
+    device=module.kit_device=="cpu" and "CPU" or "Vulkan / CPU"
+    if module.review and module.review.backend=="vulkan" then device="Vulkan" end
+  elseif model and module:split_kit(model) then
+    runtime="audio.cpp + stems.cpp"
+    device=module:device()=="cpu" and "CPU" or device.." + Auto"
+  end
+  if module.review and module.review.backend then
+    local function device_name(value) return value=="vulkan" and "Vulkan" or value:upper() end
+    device=device_name(module.review.backend)
+    if module.review.kit_backend then device=device.." + "..device_name(module.review.kit_backend) end
+  end
+  runtime=fit(c,FONT.mono_reg,11,runtime,width-u(24)-calc_text(c,FONT.mono_reg,11,device))
   label(dl,FONT.mono_reg,11,x+u(14),cy,TK.text_muted,runtime)
   label(dl,FONT.mono_reg,11,x+width-calc_text(c,FONT.mono_reg,11,device),cy,TK.text_muted,device)
   r.ImGui_Dummy(c,1,u(18))
@@ -877,6 +931,7 @@ local function draw_settings_models(c)
   reaper.ImGui_TableHeadersRow(c)
   local titles = {
     mix = ui_text("Композиция", "Full mix"), vocals = ui_text("Вокал", "Vocals"),
+    drums = ui_text("Барабаны", "Drums"),
   }
   local category
   for _, id in ipairs(backend.models.order) do
@@ -890,7 +945,10 @@ local function draw_settings_models(c)
     reaper.ImGui_TableNextRow(c)
     reaper.ImGui_TableNextColumn(c)
     reaper.ImGui_TextWrapped(c, model.label)
-    if model.license == "cc-by-nc-4.0" and reaper.ImGui_IsItemHovered(c) then
+    if id == kit_id and reaper.ImGui_IsItemHovered(c) then
+      reaper.ImGui_SetTooltip(c, ui_text("Установка включает stems.cpp (Vulkan и CPU, ещё 17 МБ). Лицензия весов не указана.",
+        "Includes stems.cpp (Vulkan and CPU, additional 17 MB). Model license unspecified."))
+    elseif model.license == "cc-by-nc-4.0" and reaper.ImGui_IsItemHovered(c) then
       reaper.ImGui_SetTooltip(c, ui_text("CC BY-NC 4.0 · Некоммерческое использование", "CC BY-NC 4.0 · Non-commercial use"))
     end
     reaper.ImGui_TableNextColumn(c)

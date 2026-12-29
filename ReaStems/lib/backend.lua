@@ -46,12 +46,25 @@ return function(r, directory, section)
   local engine, engine_ready, last_engine_scan = nil, false, -math.huge
 
   local ready_files, last_scan = {}, -math.huge
+  local kit = 'mdx23c_drumsep'
   self.repair_models = {}
+  local function drum_runtime_present()
+    local spec = catalog.drum_runtime
+    for _, part in ipairs(spec.files) do
+      local f = io.open(root .. '/' .. spec.root .. '/' .. part.file, 'rb')
+      if not f then return false end
+      local size = f:seek('end')
+      f:close()
+      if size ~= part.bytes then return false end
+    end
+    return true
+  end
   local function refresh_models(force)
     local now = r.time_precise()
     if not force and now - last_scan < 2 then return end
     last_scan = now
     ready_files = {}
+    self.kit_runtime_ready = drum_runtime_present()
     local prior = storage:other_model_folders()
     for _, id in ipairs(catalog.order) do
       local info = catalog.models[id]
@@ -72,11 +85,21 @@ return function(r, directory, section)
   end
   function self:stem_registration(id)
     refresh_models(false)
+    if id == kit and not self.kit_runtime_ready then return nil end
     if self.repair_models[id] == ready_files[id] then return nil end
     return ready_files[id]
   end
-  function self:stem_names(id)
-    return catalog.models[id].stems
+  function self:split_kit(id)
+    if self.job and self.job.action == 'separate' then return self.job.split_kit == true end
+    return catalog.models[id].category == 'mix' and self.kit_enabled[id] == true and self:stem_registration(kit) ~= nil
+  end
+  function self:stem_names(id, split)
+    local names = catalog.models[id].stems
+    if not split then return names end
+    local output = {}
+    for _, name in ipairs(names) do if name ~= 'drums' then output[#output+1] = name end end
+    for _, name in ipairs(catalog.models[kit].stems) do output[#output+1] = name end
+    return output
   end
 
   local ok, prefs = pcall(J.decode, r.GetExtState(section, 'separation'))
@@ -84,6 +107,8 @@ return function(r, directory, section)
   self.preview, self.history = Preview.new(r,Audio), {}
   self.review_enabled = prefs.review ~= false
   self.at_end = prefs.at_end == true
+  self.kit_enabled = type(prefs.kit_enabled) == 'table' and prefs.kit_enabled or {}
+  self.kit_device = prefs.kit_device == 'cpu' and 'cpu' or 'auto'
   self.split_model = prefs.model
   if not catalog.models[self.split_model] then
     self.split_model = catalog.order[1]
@@ -94,6 +119,7 @@ return function(r, directory, section)
   self.split_outputs = type(prefs.outputs) == 'table' and prefs.outputs or {}
 
   function self:save_settings()
+    prefs.kit_enabled, prefs.kit_device = self.kit_enabled, self.kit_device
     prefs.review, prefs.at_end = self.review_enabled, self.at_end
     prefs.model, prefs.outputs = self.split_model, self.split_outputs
     r.SetExtState(section, 'separation', J.encode(prefs), true)
@@ -183,7 +209,8 @@ return function(r, directory, section)
   end
   function self:install(id)
     assert(catalog.models[id], 'Неизвестная модель.')
-    start_component({action = 'install', model = id, folder = storage.model_folder})
+    start_component({action = 'install', model = id, folder = storage.model_folder,
+      existing_weights = id == kit and ready_files[id] or nil})
   end
   function self:request_engine(operation, update)
     self.engine_update, self.cleanup = nil, nil
@@ -203,19 +230,25 @@ return function(r, directory, section)
     self.selection_signature = nil
     self:refresh_selection()
     local binding = guard()
+    local split = self:split_kit(id)
     local choices = {}
-    for _, stem in ipairs(self:stem_names(id)) do if marked[stem] ~= false then choices[stem] = true end end
+    for _, stem in ipairs(self:stem_names(id, split)) do if marked[stem] ~= false then choices[stem] = true end end
     assert(next(choices), 'Выберите хотя бы один стем.')
     refresh_models(true)
     local weights = assert(self:stem_registration(id), 'Сначала установите выбранную модель.')
-    local runtime, ready = self:engine()
-    assert(ready, 'Установите или подключите audio.cpp в настройках.')
-    local gpu = self:gpu()
+    local kit_weights, engine_dir, gpu
+    if split then kit_weights = assert(self:stem_registration(kit), 'Установите MDX23C DrumSep в настройках.') end
+    if id ~= kit then
+      local runtime, ready = self:engine()
+      assert(ready, 'Установите или подключите audio.cpp в настройках.')
+      engine_dir, gpu = runtime.directory, self:gpu()
+    end
     local frames = math.floor(binding.source.duration * rate + .5)
     assert(frames > 0, 'Выберите более длинный фрагмент.')
-    new_job({action = 'separate', model = id, weights = weights, device = mode, input_frames = frames + rate + tail,
-      directory = runtime.directory, gpu = gpu and gpu.index, pci = gpu and gpu.pci, duration = binding.source.duration})
-    self.job.weights = weights
+    new_job({action = 'separate', model = id, weights = weights, device = id == kit and self.kit_device or mode,
+      split_kit = split, kit_weights = kit_weights, input_frames = frames + rate + tail,
+      directory = engine_dir, gpu = gpu and gpu.index, pci = gpu and gpu.pci, duration = binding.source.duration})
+    self.job.weights, self.job.split_kit, self.job.kit_weights = weights, split, kit_weights
 
     self.choices = choices
     self.frames = frames
@@ -268,7 +301,8 @@ return function(r, directory, section)
       release_input()
       self.phase = 'running'
       self.job.compute_started = r.time_precise()
-      self.message = self.language == 'en' and 'Starting audio.cpp…' or 'Запуск audio.cpp…'
+      local engine_name = self.job.model == kit and 'stems.cpp' or 'audio.cpp'
+      self.message = (self.language == 'en' and 'Starting ' or 'Запуск ') .. engine_name .. '…'
       launch('Run')
     end
   end
@@ -284,8 +318,9 @@ return function(r, directory, section)
   -- Validate every path before it reaches the waveform reader, SWS or import.
   local function checked_result(result)
     local binding = guard()
-    local names, by_name, files = self:stem_names(self.job.model), {}, {}
+    local names, by_name, files = self:stem_names(self.job.model, self.job.split_kit), {}, {}
     local prefix = root:gsub('\\', '/') .. '/stems_jobs/'
+    assert(#result.stems == #names, 'Неожиданное количество стемов.')
     for _,stem in ipairs(result.stems) do
       local wav = stem.wav:gsub('\\','/')
       local id,part = wav:sub(#prefix+1):match('^(%x+)/stems/([a-z_]+)%.wav$')
@@ -299,8 +334,8 @@ return function(r, directory, section)
       assert(spec.frames>=spec.rate+math.floor(binding.source.duration*spec.rate+.5),'Стем короче исходного аудио.')
       files[#files+1]={name=name,wav=wav,spec=spec,peaks={}}
     end
-    return {stems=files,seconds=binding.source.duration,backend=result.backend,cached=result.cached,
-      model=self.job.model,project=binding.project_ptr,key=binding.source.fingerprint,time=os.date('%H:%M:%S'),
+    return {stems=files,seconds=binding.source.duration,backend=result.backend,kit_backend=result.kit_backend,cached=result.cached,
+      model=self.job.model,split_kit=self.job.split_kit,project=binding.project_ptr,key=binding.source.fingerprint,time=os.date('%H:%M:%S'),
       original={wav=self.job.work..'/input.wav'}}
   end
 
@@ -315,7 +350,7 @@ return function(r, directory, section)
     local binding=guard()
     assert(binding.project_ptr==entry.project and binding.source.fingerprint==entry.key,
       'Выберите исходные аудиофрагменты этого разделения.')
-    self.job={id=r.genGuid():gsub('[^%x]',''),action='separate',model=entry.model,started=r.time_precise()}
+    self.job={id=r.genGuid():gsub('[^%x]',''),action='separate',model=entry.model,split_kit=entry.split_kit,started=r.time_precise()}
     self.cancel_requested=false
     open_review(entry)
   end
@@ -340,7 +375,7 @@ return function(r, directory, section)
           local stem_id, wav = stem.name, stem.wav
           self.message = string.format(self.language == 'en' and 'Saving WAV %d/%d · %s' or 'Сохранение WAV %d/%d · %s',
             #files + 1, expected, stem_id)
-          local path = top .. '/' .. stem_id .. '.wav'
+          local path = top .. '/' .. Audio.track_name(stem_id) .. '.wav'
           Audio.trim(wav, path, 1, binding.source.duration, checkpoint, function()
             self.pending_wavs[#self.pending_wavs + 1] = path
           end)
@@ -355,7 +390,8 @@ return function(r, directory, section)
       Audio.insert_stems(r, binding.project_ptr, binding.track, binding.source, files, self.at_end)
       self.pending_wavs = nil
       self.progress, self.message = 1, 'Создано аудиодорожек: ' .. #files ..
-        (result.cached and ' · кэш' or '') .. ' · ' .. (result.backend or ''):upper()
+        (result.cached and ' · кэш' or '') .. ' · ' .. (result.backend or ''):upper() ..
+        (result.kit_backend and ' + ' .. result.kit_backend:upper() or '')
     end)
   end
 
@@ -387,9 +423,12 @@ return function(r, directory, section)
   end
   local function diagnostics(problem, job, phase)
     local engine = self:engine()
+    local direct = (job and job.model or self.split_model) == kit
     return {
       app = 'Ai ReaStems', version = manifest.version, reaper = r.GetAppVersion(), os = r.GetOS(),
-      engine = engine.version and ('audio.cpp ' .. engine.version), variant = engine.variant, backend = mode, storage_mode = storage.mode, phase = phase,
+      engine = direct and 'stems.cpp' or engine.version and ('audio.cpp ' .. engine.version),
+      drumsep = (direct or (job and job.split_kit)) and catalog.drum_runtime.version or nil,
+      variant = direct and 'vulkan/cpu' or engine.variant, backend = direct and self.kit_device or mode, storage_mode = storage.mode, phase = phase,
       model = job and job.model or self.split_model, action = job and job.action,
       job_id = job and job.id, error = tostring(problem or ''),
     }
@@ -479,6 +518,8 @@ return function(r, directory, section)
         if not result.ok and not result.cancelled then
           if job.action == 'separate' and result.repair_model == job.model then
             self.repair_models[job.model] = job.weights
+          elseif job.split_kit and result.repair_model == kit then
+            self.repair_models[kit] = job.kit_weights
           end
           self:record_error(result.message)
           self.phase = 'idle'
@@ -527,7 +568,11 @@ return function(r, directory, section)
             self.indeterminate = not counted
             self.windows_done = counted and done or nil
             self.windows_total = counted and total or nil
-            if counted then self.progress = .10 + .80 * done / total end
+            if counted then
+              local fraction = done / total
+              if job.split_kit then fraction = ((status.family == kit and 1 or 0) + fraction) / 2 end
+              self.progress = .10 + .80 * fraction
+            end
           elseif status.total and status.total > 0 then
             self.progress = math.max(0, math.min(1, status.bytes / status.total))
           end

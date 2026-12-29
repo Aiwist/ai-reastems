@@ -64,7 +64,7 @@ local ok, failure = xpcall(function()
     assert(id == 'htdemucs', 'Кнопка отправила на установку другую модель.')
     install_requests = install_requests + 1
   end
-  assert(#backend.models.order == 7, 'Неполный каталог моделей audio.cpp.')
+  assert(#backend.models.order == 8 and #backend.module:stem_names('mdx23c_drumsep') == 6, 'Неполный каталог моделей.')
   assert(#backend.module:stem_names('deformer_s') == 12, 'Неверное число выходов DeFormer.')
   backend.module.checked_directory = backend.module:engine().directory
   local engine, ready = backend.module:engine()

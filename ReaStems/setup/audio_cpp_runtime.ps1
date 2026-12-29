@@ -76,7 +76,7 @@ function Test-ReaStemsRuntime($Runtime, $Catalog) {
     $loaders = Invoke-YueCliProbe $Runtime.cli '--list-loaders --json' $pulse
     if ($loaders.code -ne 0) { return $false }
     $available = ($loaders.output | ConvertFrom-Json).loaders.PSObject.Properties.Name
-    foreach ($family in ($Catalog.models.PSObject.Properties.Value.family | Sort-Object -Unique)) {
+    foreach ($family in ($Catalog.models.PSObject.Properties.Value | Where-Object { $_.engine -ne 'stems.cpp' } | ForEach-Object { $_.family } | Sort-Object -Unique)) {
         if ($family -cnotin $available) { return $false }
     }
     return $true

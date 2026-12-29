@@ -24,4 +24,10 @@ foreach ($family in 'bs_roformer','mel_band_roformer') {
 $counter=New-SeparationCounter 'htdemucs' 100000 44100
 Update-SeparationCounter $counter '[TIMING ts=20261227-163132] htdemucs.graph.total_ms 872'
 if ($counter.count -or $counter.completed) { throw 'HTDemucs should stay indeterminate' }
-'DeFormer, RoFormer, HTDemucs counters OK'
+$counter=New-SeparationCounter 'mdx23c_drumsep' 0 0
+Update-SeparationCounter $counter '[stems] segment 1/23'
+if ($counter.count -ne 23 -or $counter.completed -ne 0) { throw 'First segment not started' }
+Update-SeparationCounter $counter '[stems] segment 16/23'
+Update-SeparationCounter $counter '[stems] segment 24/23'
+if ($counter.completed -ne 15) { throw 'DrumSep must count completed segments' }
+'DeFormer, RoFormer, HTDemucs, DrumSep counters OK'

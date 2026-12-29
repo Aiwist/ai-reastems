@@ -70,7 +70,7 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01"}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.6.0",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.7.0",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
@@ -101,6 +101,29 @@ for _,id in ipairs(backend.models.order) do
   end
 end
 print(n,'responsive picker layouts OK')
+assert(m.split_model=='mdx23c_drumsep')
+assert(not calls['##split_kit'] and calls['##stem_hh'])
+assert(backend.audio.track_name('hh')=='hi-hat')
+local engine=m.engine
+function m:engine()return {},false end
+draw()
+assert(calls['Разделить на стемы##separate'] or calls['Separate stems##separate'])
+m.engine=engine
+m.split_model='htdemucs'
+draw('##split_kit')
+assert(m:split_kit('htdemucs') and #m:stem_names('htdemucs',true)==9)
+assert(not calls['##stem_drums'] and calls['##stem_toms'] and calls['##stem_vocals'])
+draw('##stem_hh')
+assert(m.split_outputs.htdemucs.hh==false)
+draw('##split_kit')
+assert(not m:split_kit('htdemucs') and calls['##stem_drums'] and not calls['##stem_hh'])
+local registered=m.stem_registration
+function m:stem_registration(model) if model~='mdx23c_drumsep' then return 'installed' end end
+draw('##split_kit')
+assert(not m:split_kit('htdemucs') and calls['##stem_drums'])
+m.stem_registration=registered
+m.split_model='deformer_s'
+print('Standalone and mix DrumSep controls OK')
 local binding=m.binding
 m.binding=nil
 draw()
@@ -226,6 +249,30 @@ run()
 assert(m.phase=='importing')
 m:tick()
 assert(#inserted==1 and inserted[1].name=='bass')
+if not real then
+  -- A recalled kit must retain its six outputs even when the new mix preference is off.
+  m.review_enabled=true
+  m.job={id=id,model='htdemucs',action='separate',work='unused',started=0,split_kit=true}
+  m.phase='running'
+  result.stems={}
+  result.kit_backend='vulkan'
+  for _,k in ipairs(m:stem_names('htdemucs',true))do
+    result.stems[#result.stems+1]={name=k,wav=m.storage.root..'/stems_jobs/'..id..'/stems/'..k..'.wav'}
+  end
+  m:tick()
+  assert(m.review.split_kit and #m.review.stems==9)
+  draw('##back')
+  assert(not m:split_kit('htdemucs'))
+  m:revisit(m.history[1])
+  draw()
+  assert(calls['##result_kick'] and not calls['##result_drums'] and not calls['##split_kit'])
+  draw('##select_all')
+  draw('##select_all')
+  draw('##result_hh')
+  draw('##insert')
+  m:tick()
+  assert(#inserted==1 and inserted[1].name=='hh' and inserted[1].path:match('hi%-hat.wav$'))
+end
 m:revisit(m.history[1])
 rev,mark=2,'changed'
 assert(not pcall(m.insert_review,m,flags))

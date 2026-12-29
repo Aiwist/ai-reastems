@@ -3,11 +3,14 @@ local here=debug.getinfo(1,'S').source:sub(2):match('^(.*)[/\\]')
 local Identity=dofile(here..'/drum_source.lua')
 local M={}
 M.composition_names={drums={'Барабаны','Drums'},bass={'Бас','Bass'},vocals={'Вокал','Vocals'},
+  kick={'Бочка','Kick'},snare={'Малый барабан','Snare'},toms={'Томы','Toms'},
+  hh={'Хай-хэт','Hi-Hat'},ride={'Райд','Ride'},crash={'Крэш','Crash'},
   other={'Остальное','Other'},guitar={'Гитара','Guitar'},piano={'Фортепиано','Piano'},
   instrumental={'Инструментал','Instrumental'}, ac_guitar={'Акустическая гитара','Acoustic Guitar'},
   e_guitar={'Электрогитара','Electric Guitar'}, wind={'Духовые','Wind'},
   pitched_perc={'Мелодическая перкуссия','Pitched Percussion'}, keys={'Клавишные','Keys'},
   sitar={'Ситар','Sitar'}, sfx={'Звуковые эффекты','Sound Effects'}, strings={'Струнные','Strings'}}
+function M.track_name(name) return name=='hh' and 'hi-hat' or name end
 local function copy(t)local out={};for k,v in pairs(t)do out[k]=v end;return out end
 function M.snapshot(r,J,items,describe)
   assert(#items>0 and #items<=200,'Выберите от 1 до 200 аудиофрагментов на одной дорожке.')
@@ -122,7 +125,7 @@ function M.insert_stems(r,project,track,source,files,at_end)
       assert(r.CountTracks(project)==before+1,'REAPER не создал дорожку стема.')
       local target=assert(r.GetTrack(project,index+i-1))
       created[#created+1]=target
-      local title=file.name
+      local title=M.track_name(file.name)
       r.GetSetMediaTrackInfo_String(target,'P_NAME',title,true)
       local item=assert(r.AddMediaItemToTrack(target));r.SetMediaItemInfo_Value(item,'D_POSITION',source.position);r.SetMediaItemInfo_Value(item,'D_LENGTH',source.duration)
       r.SetMediaItemInfo_Value(item,'D_FADEINLEN',0);r.SetMediaItemInfo_Value(item,'D_FADEOUTLEN',0)

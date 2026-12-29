@@ -9,4 +9,10 @@ These portions retain the Apache License, Version 2.0.
 The audio.cpp shared-store protocol, release selection, GPU detection and
 download helpers are reused from Ai YuE2 by Aiwist.
 
+Optional MDX23C DrumSep downloads the official stems.cpp 0.1.10 Windows
+runtime (MIT). Its license and third-party notices accompany the runtime.
+https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10
+The GGUF weights are separate. Their repository lists no model license.
+https://huggingface.co/thepatch/mdx23c-drumsep-GGUF
+
 Development assisted by OpenAI Codex.
