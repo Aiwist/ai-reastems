@@ -47,6 +47,10 @@ return function(r, directory, section)
 
   local ready_files, last_scan = {}, -math.huge
   local kit = 'mdx23c_drumsep'
+  function self:uses_stems(id)
+    local model = catalog.models[id]
+    return model ~= nil and model.engine == 'stems.cpp'
+  end
   self.repair_models = {}
   self.drum_spec = catalog.drum_runtime
   local function drum_runtime_present()
@@ -97,7 +101,7 @@ return function(r, directory, section)
   end
   function self:stem_registration(id)
     refresh_models(false)
-    if id == kit and not self.kit_runtime_ready then return nil end
+    if self:uses_stems(id) and not self.kit_runtime_ready then return nil end
     if self.repair_models[id] == ready_files[id] then return nil end
     return ready_files[id]
   end
@@ -129,6 +133,14 @@ return function(r, directory, section)
     end
   end
   self.split_outputs = type(prefs.outputs) == 'table' and prefs.outputs or {}
+
+  -- Keep the isolated noise/echo available for review without importing it by default.
+  for _, id in ipairs(catalog.order) do
+    local entry = catalog.models[id]
+    if entry.category == 'cleanup' and type(self.split_outputs[id]) ~= 'table' then
+      self.split_outputs[id] = {[entry.stems[2]] = false}
+    end
+  end
 
   function self:save_settings()
     prefs.kit_enabled, prefs.kit_device = self.kit_enabled, self.kit_device
@@ -223,7 +235,7 @@ return function(r, directory, section)
   function self:install(id)
     assert(catalog.models[id], 'Неизвестная модель.')
     start_component({action = 'install', model = id, folder = storage.model_folder,
-      existing_weights = id == kit and ready_files[id] or nil})
+      existing_weights = self:uses_stems(id) and ready_files[id] or nil})
   end
   function self:request_drum_engine(operation)
     local latest = self.drum_update
@@ -262,14 +274,15 @@ return function(r, directory, section)
     local weights = assert(self:stem_registration(id), 'Сначала установите выбранную модель.')
     local kit_weights, engine_dir, gpu
     if split then kit_weights = assert(self:stem_registration(kit), 'Установите MDX23C DrumSep в настройках.') end
-    if id ~= kit then
+    local direct = self:uses_stems(id)
+    if not direct then
       local runtime, ready = self:engine()
       assert(ready, 'Установите или подключите audio.cpp в настройках.')
       engine_dir, gpu = runtime.directory, self:gpu()
     end
     local frames = math.floor(binding.source.duration * rate + .5)
     assert(frames > 0, 'Выберите более длинный фрагмент.')
-    new_job({action = 'separate', model = id, weights = weights, device = id == kit and self.kit_device or mode,
+    new_job({action = 'separate', model = id, weights = weights, device = direct and self.kit_device or mode,
       split_kit = split, kit_weights = kit_weights, input_frames = frames + rate + tail,
       directory = engine_dir, gpu = gpu and gpu.index, pci = gpu and gpu.pci, duration = binding.source.duration})
     self.job.weights, self.job.split_kit, self.job.kit_weights = weights, split, kit_weights
@@ -325,7 +338,7 @@ return function(r, directory, section)
       release_input()
       self.phase = 'running'
       self.job.compute_started = r.time_precise()
-      local engine_name = self.job.model == kit and 'stems.cpp' or 'audio.cpp'
+      local engine_name = catalog.models[self.job.model].engine
       self.message = (self.language == 'en' and 'Starting ' or 'Запуск ') .. engine_name .. '…'
       launch('Run')
     end
@@ -450,11 +463,12 @@ return function(r, directory, section)
   end
   local function diagnostics(problem, job, phase)
     local engine = self:engine()
-    local direct = (job and job.model or self.split_model) == kit
+    local direct = job and (job.action == 'drum_engine' or self:uses_stems(job.model))
+      or (not job and self:uses_stems(self.split_model))
     return {
       app = 'Ai ReaStems', version = manifest.version, reaper = r.GetAppVersion(), os = r.GetOS(),
       engine = direct and 'stems.cpp' or engine.version and ('audio.cpp ' .. engine.version),
-      drumsep = (direct or (job and job.split_kit)) and self.drum_spec.version or nil,
+      stems_cpp = (direct or (job and job.split_kit)) and self.drum_spec.version or nil,
       variant = direct and 'vulkan/cpu' or engine.variant, backend = direct and self.kit_device or mode, storage_mode = storage.mode, phase = phase,
       model = job and job.model or self.split_model, action = job and job.action,
       job_id = job and job.id, error = tostring(problem or ''),
@@ -581,7 +595,7 @@ return function(r, directory, section)
             self.drum_update = result.latest
             if result.version then self.repair_models[kit] = nil end
           elseif job.action == 'install' and result.ok then
-            if job.model == kit then self.drum_update = nil end
+            if self:uses_stems(job.model) then self.drum_update = nil end
             self.repair_models[job.model] = nil
           end
           refresh_models(true)

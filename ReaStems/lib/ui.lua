@@ -3,7 +3,7 @@ local here=debug.getinfo(1,'S').source:sub(2):match('^(.*)[/\\]')
 return function(reaper, backend, settings, name, version, save)
 local FONT = {}
 local module = backend.module
-local settings_page
+local settings_page, model_tab
 local folder_drafts = {}
 local installed_engines
 local function ui_size(size)
@@ -322,7 +322,7 @@ end
 
 local drum_log
 local function draw_drum_settings(c)
-  if not reaper.ImGui_CollapsingHeader(c, ui_text("stems.cpp · Барабаны", "stems.cpp · Drums")) then return end
+  if not reaper.ImGui_CollapsingHeader(c, ui_text("stems.cpp · Разделение и очистка", "stems.cpp · Separation and cleanup")) then return end
   local ready = module.kit_runtime_ready
   if ready then
     reaper.ImGui_TextColored(c, TK.green, "stems.cpp " .. module.drum_spec.version .. " · Vulkan / CPU")
@@ -330,7 +330,7 @@ local function draw_drum_settings(c)
       reaper.ImGui_SetTooltip(c, module.storage.root .. "/" .. module.drum_spec.root)
     end
   else
-    muted_text(c, ui_text("Движок устанавливается вместе с MDX23C DrumSep.", "The engine is included when you install MDX23C DrumSep."), true)
+    muted_text(c, ui_text("Движок устанавливается вместе с первой моделью stems.cpp.", "The first stems.cpp model installs the engine."), true)
   end
   local function button(op, ru, en)
     if reaper.ImGui_Button(c, ui_text(ru,en) .. "##drum_" .. op, -1, ui_size(29)) then
@@ -484,6 +484,8 @@ end
 
 -- A channel keeps its colour across models, waveforms and the review screen.
 local channels={
+  denoised=0x73E2DAFF, no_echo=0x73E2DAFF, no_reverb=0x73E2DAFF, noreverb=0x73E2DAFF,
+  noise=0xF5C675FF, echo=0xB49BFFFF, reverb=0x91C9FFFF,
   kick=0xFF947EFF, snare=0xF5C675FF, toms=0xCBDE89FF,
   hh=0x73E2DAFF, ride=0x91C9FFFF, crash=0xB49BFFFF,
   drums=0xFF947EFF, bass=0xB49BFFFF, vocals=0x73E2DAFF, piano=0xF5C675FF,
@@ -640,7 +642,13 @@ local function draw_model(c,compact)
     end
     r.ImGui_SetNextItemWidth(c,first)
     if r.ImGui_BeginCombo(c,"##model",model_label(id)) then
+      local group
       for _,choice in ipairs(installed) do
+        local engine=backend.models.models[choice].engine
+        if engine~=group then
+          group=engine
+          r.ImGui_TextColored(c,TK.accent,engine)
+        end
         if r.ImGui_Selectable(c,model_label(choice),id==choice) then
           id=choice
           module.split_model=id
@@ -655,7 +663,7 @@ local function draw_model(c,compact)
   end
   if inline then r.ImGui_SameLine(c,first+gap,0)
   else muted_text(c,t("Устройство","Device"),false) end
-  if id==kit_id then
+  if module:uses_stems(id) then
     local auto=t("Авто · Vulkan / CPU","Auto · Vulkan / CPU")
     r.ImGui_SetNextItemWidth(c,-1)
     if r.ImGui_BeginCombo(c,"##kit_device",module.kit_device=="cpu" and "CPU" or auto) then
@@ -672,7 +680,8 @@ local function draw_model(c,compact)
   return id
 end
 
-local short={ac_guitar={"Акустика","Acoustic"},e_guitar={"Электро","Electric"},piano={"Пианино","Piano"},
+local short={no_reverb={"Сухой сигнал","Dry"},noreverb={"Сухой сигнал","Dry"},reverb={"Реверб.","Reverb"},
+  ac_guitar={"Акустика","Acoustic"},e_guitar={"Электро","Electric"},piano={"Пианино","Piano"},
   keys={"Клавиши","Keys"},pitched_perc={"Перкуссия","Percussion"},sfx={"Эффекты","Effects"}}
 local function stem_name(stem,abbrev)
   return t(table.unpack((abbrev and short[stem]) or backend.audio.composition_names[stem]))
@@ -901,9 +910,9 @@ local function draw_progress(c,width)
 end
 
 local function draw_actions(c,model,marked,count)
-  local direct=model==kit_id
+  local direct=module:uses_stems(model)
   local engine,ready=module:engine()
-  if direct then ready=module:stem_registration(kit_id)~=nil end
+  if direct then ready=module:stem_registration(model)~=nil end
   local reviewing=module.review~=nil
   local processing=module:busy() and not reviewing
   local blocked=module.storage.restart_required==true
@@ -966,6 +975,22 @@ local function draw_actions(c,model,marked,count)
   r.ImGui_Dummy(c,1,u(18))
 end
 
+-- Keep the engine selector visible while the catalogue scrolls.
+local function draw_model_tabs(c)
+  if not model_tab then
+    model_tab = module:uses_stems(module.split_model) and "stems.cpp" or "audio.cpp"
+  end
+  local gap = u(6)
+  local width = math.floor((r.ImGui_GetContentRegionAvail(c) - gap) / 2)
+  for i, engine in ipairs({"audio.cpp", "stems.cpp"}) do
+    if i == 2 then r.ImGui_SameLine(c, 0, gap) end
+    local active = model_tab == engine
+    if active then r.ImGui_PushStyleColor(c, r.ImGui_Col_Button(), TK.accent_ui) end
+    if r.ImGui_Button(c, engine .. "##models_" .. engine, width, u(29)) then model_tab = engine end
+    if active then r.ImGui_PopStyleColor(c) end
+  end
+end
+
 local function draw_settings_models(c)
   local w = r.ImGui_GetContentRegionAvail(c)
   local compact = w < u(510)
@@ -981,56 +1006,61 @@ local function draw_settings_models(c)
   local titles = {
     mix = ui_text("Композиция", "Full mix"), vocals = ui_text("Вокал", "Vocals"),
     drums = ui_text("Барабаны", "Drums"),
+    cleanup = ui_text("Очистка аудио", "Audio cleanup"),
   }
   local category
   for _, id in ipairs(backend.models.order) do
     local model = backend.models.models[id]
-    if category ~= model.category then
-      category = model.category
+    if model.engine == model_tab then
+      if category ~= model.category then
+        category = model.category
+        reaper.ImGui_TableNextRow(c)
+        reaper.ImGui_TableNextColumn(c)
+        reaper.ImGui_TextColored(c, TK.accent, titles[category])
+      end
       reaper.ImGui_TableNextRow(c)
       reaper.ImGui_TableNextColumn(c)
-      reaper.ImGui_TextColored(c, TK.accent, titles[category])
-    end
-    reaper.ImGui_TableNextRow(c)
-    reaper.ImGui_TableNextColumn(c)
-    reaper.ImGui_TextWrapped(c, model.label)
-    if id == kit_id and reaper.ImGui_IsItemHovered(c) then
-      reaper.ImGui_SetTooltip(c, ui_text("Установка включает stems.cpp (Vulkan и CPU, ещё 17 МБ). Лицензия весов не указана.",
-        "Includes stems.cpp (Vulkan and CPU, additional 17 MB). Model license unspecified."))
-    elseif model.license == "cc-by-nc-4.0" and reaper.ImGui_IsItemHovered(c) then
-      reaper.ImGui_SetTooltip(c, ui_text("CC BY-NC 4.0 · Некоммерческое использование", "CC BY-NC 4.0 · Non-commercial use"))
-    end
-    if not compact then r.ImGui_TableNextColumn(c) end
-    muted_text(c, string.format("%.1f MB", model.bytes / 1000000), false)
-    if not compact then r.ImGui_TableNextColumn(c) end
-    local installed = module:stem_registration(id)
-    local active = id == module.split_model
-    local repair = not installed and module.repair_models[id]
-    if module.job and module.job.model == id and module.job.action == "install" then
-      reaper.ImGui_TextColored(c, TK.accent, ui_text("Установка…", "Installing…"))
-    elseif repair then
-      reaper.ImGui_TextColored(c, TK.red, ui_text("Повреждена", "Damaged"))
-    elseif installed then
-      reaper.ImGui_TextColored(c, TK.green, active and ui_text("Активна", "Active") or ui_text("Установлена", "Installed"))
-      if reaper.ImGui_IsItemHovered(c) then reaper.ImGui_SetTooltip(c, installed) end
-    else
-      reaper.ImGui_TextColored(c, TK.text_muted, ui_text("Не установлена", "Not installed"))
-    end
-    reaper.ImGui_TableNextColumn(c)
-    reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required or (installed and active) == true)
-    local label = installed and ui_text("Выбрать", "Select") or ui_text("Установить", "Install")
-    if repair then
-      label = compact and t("Повторить","Retry") or t("Скачать заново","Redownload")
-    end
-    if reaper.ImGui_Button(c, label .. "##model_" .. id, -1) then
-      if installed then
-        module.split_model = id
-        module:save_settings()
-      else
-        action(function() module:install(id) end)
+      reaper.ImGui_TextWrapped(c, model.label)
+      if model.engine == "stems.cpp" and reaper.ImGui_IsItemHovered(c) then
+        local license = model.license == "unknown" and t("Лицензия весов не указана.", "Model license unspecified.")
+          or model.license == "other" and t("Условия использования указаны в описании весов.", "See the model card for terms.")
+          or model.license:upper()
+        r.ImGui_SetTooltip(c, "stems.cpp · Vulkan / CPU\n" .. license)
+      elseif model.license == "cc-by-nc-4.0" and reaper.ImGui_IsItemHovered(c) then
+        reaper.ImGui_SetTooltip(c, ui_text("CC BY-NC 4.0 · Некоммерческое использование", "CC BY-NC 4.0 · Non-commercial use"))
       end
+      if not compact then r.ImGui_TableNextColumn(c) end
+      muted_text(c, string.format("%.1f MB", model.bytes / 1000000), false)
+      if not compact then r.ImGui_TableNextColumn(c) end
+      local installed = module:stem_registration(id)
+      local active = id == module.split_model
+      local repair = not installed and module.repair_models[id]
+      if module.job and module.job.model == id and module.job.action == "install" then
+        reaper.ImGui_TextColored(c, TK.accent, ui_text("Установка…", "Installing…"))
+      elseif repair then
+        reaper.ImGui_TextColored(c, TK.red, ui_text("Повреждена", "Damaged"))
+      elseif installed then
+        reaper.ImGui_TextColored(c, TK.green, active and ui_text("Активна", "Active") or ui_text("Установлена", "Installed"))
+        if reaper.ImGui_IsItemHovered(c) then reaper.ImGui_SetTooltip(c, installed) end
+      else
+        reaper.ImGui_TextColored(c, TK.text_muted, ui_text("Не установлена", "Not installed"))
+      end
+      reaper.ImGui_TableNextColumn(c)
+      reaper.ImGui_BeginDisabled(c, module:busy() or module.storage.restart_required or (installed and active) == true)
+      local label = installed and ui_text("Выбрать", "Select") or ui_text("Установить", "Install")
+      if repair then
+        label = compact and t("Повторить","Retry") or t("Скачать заново","Redownload")
+      end
+      if reaper.ImGui_Button(c, label .. "##model_" .. id, -1) then
+        if installed then
+          module.split_model = id
+          module:save_settings()
+        else
+          action(function() module:install(id) end)
+        end
+      end
+      reaper.ImGui_EndDisabled(c)
     end
-    reaper.ImGui_EndDisabled(c)
   end
   reaper.ImGui_EndTable(c)
 end
@@ -1192,8 +1222,10 @@ local function draw_settings(c)
 
   -- Keep navigation and job controls visible while a long page scrolls.
   local running=module.job and module:busy() and not module.review
+  if page=="models" then draw_model_tabs(c) end
   local _,h=r.ImGui_GetContentRegionAvail(c)
-  if r.ImGui_BeginChild(c,"##settings_"..page.."_body",0,math.max(1,h-(running and u(62) or 0))) then
+  local body="##settings_"..page.."_body"..(page=="models" and model_tab or "")
+  if r.ImGui_BeginChild(c,body,0,math.max(1,h-(running and u(62) or 0))) then
     if module.storage.restart_required then
       muted_text(c,t("Папка данных изменена. Откройте Ai ReaStems заново.","Reopen Ai ReaStems to use the new data folder."),true)
     elseif module.message and not running and (module.error or

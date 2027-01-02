@@ -121,7 +121,7 @@ function Invoke-DrumEngine($Config){
             if($available){
                 $message=if($en){"stems.cpp $($next.version) available · Vulkan / CPU."}else{"Доступна stems.cpp $($next.version) · Vulkan / CPU."}
             }elseif($ready){$message=$currentMessage}
-            else{throw 'Нет подходящего выпуска stems.cpp. Установите DrumSep в разделе моделей.'}
+            else{throw 'Нет подходящего выпуска stems.cpp. Установите одну из моделей stems.cpp в настройках.'}
             return @{ok=$true;latest=$latest;message=$message}
         }
         if($Config.runtime_version -cne $next.version){throw 'Выпуск stems.cpp изменился. Повторите проверку обновлений.'}

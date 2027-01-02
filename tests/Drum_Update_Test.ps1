@@ -41,6 +41,25 @@ foreach($bad in '../stems.dll','folder/bad.dll','unrelated.exe','xy.dll:foo','C:
     if(Test-DrumFileName $bad){throw 'Unexpected file name'}
 }
 'Release metadata and archive name checks OK'
+# Hold a file across the first rename. Release it exactly on retry.
+& {
+    $fixture=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('ReaStems-move-'+[guid]::NewGuid().ToString('N'))))
+    $source=Join-Path $fixture.FullName 'staging'
+    $dest=Join-Path $fixture.FullName 'active'
+    $file=[IO.File]::Create((Join-Path ([IO.Directory]::CreateDirectory($source)).FullName 'probe.txt'))
+    try{
+        function Start-Sleep([int]$Milliseconds) { $file.Dispose() }
+        Move-StemsRuntimeFolder $source $dest
+        if(-not [IO.File]::Exists((Join-Path $dest 'probe.txt'))){throw 'Runtime rename failed'}
+        [void][IO.Directory]::CreateDirectory($source)
+        Expect-Error { Move-StemsRuntimeFolder $source $dest }
+        if(-not [IO.File]::Exists((Join-Path $dest 'probe.txt'))){throw 'Overwrote active directory'}
+    }finally{
+        $file.Dispose()
+        $fixture.Delete($true)
+    }
+}
+'Runtime folder lock and destination conflict OK'
 if(-not $Online){return}
 
 $root=[IO.Path]::GetFullPath($TestRoot)

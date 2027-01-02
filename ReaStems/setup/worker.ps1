@@ -128,37 +128,7 @@ function Get-JobModelArgument([string]$Model,[ref]$Temporary){
     $Temporary.Value=$path
     return $name
 }
-function Invoke-Separation($Config,$Entry){
-    if($Config.duration -le 0 -or $Config.duration -gt 1500 -or $Config.device -cnotin @('auto','cpu','cuda','vulkan')){throw 'Неверные параметры фрагмента.'}
-    $model=[IO.Path]::GetFullPath([string]$Config.weights)
-    Assert-AitOrdinaryPath $model
-    Write-AitEvent 'checking' 'Проверка модели и движка…'
-    if(-not (Test-ReaStemsFile $model $Entry)){
-        Complete-AiReaStems @{ok=$false;repair_model=$Config.model;message=($Entry.label+' не прошла проверку SHA-256. Откройте настройки и нажмите «Скачать заново».')}
-        return
-    }
-    $direct=$Entry.engine -ceq 'stems.cpp'
-    $split=$Config.split_kit -eq $true
-    if($split -and $Entry.category -cne 'mix'){throw 'Разделить барабаны вторым этапом можно только в полной композиции.'}
-    if($direct -or $split){
-        if(-not (Test-DrumRuntime (Join-Path $root $catalog.drum_runtime.root))){
-            Complete-AiReaStems @{ok=$false;repair_model='mdx23c_drumsep';message='Переустановите MDX23C DrumSep в настройках. Не все файлы stems.cpp прошли проверку.'}
-            return
-        }
-        if($direct){
-            $kit=Invoke-DrumSeparation $Config $model (Join-Path $work 'input.wav')
-            $kit.ok=$true
-            $kit.cpu_fallback=$false
-            Complete-AiReaStems $kit
-            return
-        }
-        $kitModel=[IO.Path]::GetFullPath([string]$Config.kit_weights)
-        Assert-AitOrdinaryPath $kitModel
-        if(-not (Test-ReaStemsFile $kitModel $catalog.models.mdx23c_drumsep)){
-            Complete-AiReaStems @{ok=$false;repair_model='mdx23c_drumsep';message='MDX23C DrumSep не прошла проверку SHA-256. Скачайте модель заново.'}
-            return
-        }
-    }
+function Invoke-AudioCppSeparation($Config,$Entry,[string]$Model){
     $runtime=Get-ReaStemsRuntime (Get-ReaStemsSharedRoot $app $root) (Read-ReaStemsRuntimeName $app)
     if(-not $runtime){throw 'Установите или подключите audio.cpp в настройках Ai ReaStems.'}
     $backend=if($Config.device -ceq 'cpu'){'cpu'}else{$runtime.backend}
@@ -243,17 +213,50 @@ function Invoke-Separation($Config,$Entry){
         $files=Get-ExistingResult $id $Entry
         if(-not $files){throw 'Движок не создал полный набор стемов.'}
     }
-    Assert-AitNotCancelled
+    return @{stems=$files;cached=$cached;backend=$actualBackend;cpu_fallback=($actualBackend -ne $backend)}
+}
+
+function Invoke-Separation($Config,$Entry){
+    if($Config.duration -le 0 -or $Config.duration -gt 1500 -or $Config.device -cnotin @('auto','cpu','cuda','vulkan')){throw 'Неверные параметры фрагмента.'}
+    $model=[IO.Path]::GetFullPath([string]$Config.weights)
+    Assert-AitOrdinaryPath $model
+    Write-AitEvent 'checking' 'Проверка модели и движка…'
+    if(-not (Test-ReaStemsFile $model $Entry)){
+        Complete-AiReaStems @{ok=$false;repair_model=$Config.model;message=($Entry.label+' не прошла проверку SHA-256. Откройте настройки и нажмите «Скачать заново».')}
+        return
+    }
+    $direct=$Entry.engine -ceq 'stems.cpp'
+    $split=$Config.split_kit -eq $true
+    if($split -and $Entry.category -cne 'mix'){throw 'Разделить барабаны вторым этапом можно только в полной композиции.'}
+    if(($direct -or $split) -and -not (Test-DrumRuntime (Join-Path $root $catalog.drum_runtime.root))){
+        $repair=if($direct){$Config.model}else{'mdx23c_drumsep'}
+        Complete-AiReaStems @{ok=$false;repair_model=$repair;message=('Файлы stems.cpp не прошли проверку. Переустановите '+$catalog.models.$repair.label+' в настройках.')}
+        return
+    }
     if($split){
-        $drums=@($files | Where-Object { $_.name -ceq 'drums' })
-        if($drums.Count -ne 1){throw 'Нет отдельного барабанного стема для DrumSep.'}
-        $kit=Invoke-DrumSeparation $Config $kitModel $drums[0].wav
-        $files=@($files | Where-Object { $_.name -cne 'drums' })+@($kit.stems)
-        $cached=$cached -and $kit.cached
+        $kitModel=[IO.Path]::GetFullPath([string]$Config.kit_weights)
+        Assert-AitOrdinaryPath $kitModel
+        if(-not (Test-ReaStemsFile $kitModel $catalog.models.mdx23c_drumsep)){
+            Complete-AiReaStems @{ok=$false;repair_model='mdx23c_drumsep';message='MDX23C DrumSep не прошла проверку SHA-256. Скачайте модель заново.'}
+            return
+        }
+    }
+    if($direct){
+        $output=Invoke-StemsSeparation $Config $Entry $model (Join-Path $work 'input.wav')
+        $output.cpu_fallback=$false
+    }else{
+        $output=Invoke-AudioCppSeparation $Config $Entry $model
     }
     Assert-AitNotCancelled
-    $output=@{ok=$true;stems=$files;cached=$cached;backend=$actualBackend;cpu_fallback=($actualBackend -ne $backend)}
-    if($split){$output.kit_backend=$kit.backend}
+    if($split){
+        $drums=@($output.stems | Where-Object { $_.name -ceq 'drums' })
+        if($drums.Count -ne 1){throw 'Нет отдельного барабанного стема для DrumSep.'}
+        $kit=Invoke-StemsSeparation $Config $catalog.models.mdx23c_drumsep $kitModel $drums[0].wav
+        $output.stems=@($output.stems | Where-Object { $_.name -cne 'drums' })+@($kit.stems)
+        $output.kit_backend=$kit.backend
+        $output.cached=$output.cached -and $kit.cached
+    }
+    $output.ok=$true
     Complete-AiReaStems $output
 }
 $lock=$null

@@ -9,4 +9,15 @@ These portions retain the Apache License, Version 2.0.
 The audio.cpp shared-store protocol, release selection, GPU detection and
 download helpers are reused from Ai YuE2 by Aiwist.
 
+Models for stems.cpp share the official Windows runtime (MIT). The initial
+download uses stems.cpp 0.1.10. Its license and third-party notices accompany
+the runtime. Model weights are separate and have their own terms.
+https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10
+https://huggingface.co/thepatch/uvr-vr-GGUF
+https://huggingface.co/thepatch/bs-roformer-dereverb-room-GGUF
+https://huggingface.co/thepatch/mdx23c-drumsep-GGUF
+https://huggingface.co/thepatch/htdemucs-GGUF
+https://huggingface.co/thepatch/bs-roformer-viperx-317-GGUF
+https://huggingface.co/thepatch/mdx-net-kim-vocal-2-GGUF
+
 Development assisted by OpenAI Codex.

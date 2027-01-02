@@ -30,4 +30,7 @@ if ($counter.count -ne 23 -or $counter.completed -ne 0) { throw 'First segment n
 Update-SeparationCounter $counter '[stems] segment 16/23'
 Update-SeparationCounter $counter '[stems] segment 24/23'
 if ($counter.completed -ne 15) { throw 'DrumSep must count completed segments' }
-'DeFormer, RoFormer, HTDemucs, DrumSep counters OK'
+$counter=New-SeparationCounter 'uvr_deecho_dereverb' 0 0
+Update-SeparationCounter $counter '[stems] segment 2/5'
+if ($counter.count -ne 5 -or $counter.completed -ne 1) {throw 'Expected stems.cpp segments for cleanup too'}
+'DeFormer, RoFormer, HTDemucs, DrumSep and cleanup counters OK'

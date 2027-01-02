@@ -80,7 +80,7 @@ function New-SeparationCounter([string]$Family, [long]$Frames, [int]$SampleRate)
 }
 
 function Update-SeparationCounter([hashtable]$Counter, [string]$Line) {
-    if ($Counter.family -ceq 'mdx23c_drumsep' -and $Line -cmatch '^\[stems\] segment (\d+)/(\d+)\s*$') {
+    if ($Line -cmatch '^\[stems\] segment (\d+)/(\d+)\s*$') {
         $segment=[long]$Matches[1]
         $total=[long]$Matches[2]
         if ($segment -ge 1 -and $segment -le $total) {

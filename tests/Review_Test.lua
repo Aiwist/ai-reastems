@@ -95,7 +95,7 @@ function m:stem_registration()return 'installed' end
 function m:engine()return {variant="cuda13.3",version="0.9.9"},true end
 m.devices={{index=0,name="Example",pci="01",bytes=8e9}}
 local settings={theme="cyan",language="ru",scale=1}
-local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.9.1",function()end)
+local ui=dofile(base..'/lib/ui.lua')(r,backend,settings,"Ai ReaStems","0.10.0",function()end)
 local function draw(hit)
   click,calls=hit,{}
   assert(ui.draw(1))
@@ -126,13 +126,39 @@ for _,id in ipairs(backend.models.order) do
   end
 end
 print(n,'responsive picker layouts OK')
-assert(m.split_model=='mdx23c_drumsep')
+assert(#backend.models.order==17)
+local inventory,files,cleanups,labels={}, {}, 0, {}
+for _,key in ipairs(backend.models.order) do
+  local info=backend.models.models[key]
+  assert(not files[info.sha256] and not labels[info.label], 'Duplicate weights or label: '..key)
+  files[info.sha256], labels[info.label] = true, true
+  inventory[info.engine]=(inventory[info.engine] or 0)+1
+  if info.category=='cleanup' then
+    cleanups=cleanups+1
+    assert(m:uses_stems(key) and #info.stems==2)
+    assert(m.split_outputs[key][info.stems[1]]~=false and m.split_outputs[key][info.stems[2]]==false)
+  end
+end
+assert(cleanups==6 and inventory['audio.cpp']==7 and inventory['stems.cpp']==10)
+assert(not backend.models.models.stems_htdemucs and not backend.models.models.stems_htdemucs_6s and not backend.models.models.mel_band_roformer_kim)
+m.split_model='mdx23c_drumsep'
+draw()
 assert(not calls['##split_kit'] and calls['##stem_hh'])
 assert(backend.audio.track_name('hh')=='hi-hat')
 local engine=m.engine
 function m:engine()return {},false end
 draw()
 assert(calls['Разделить на стемы##separate'] or calls['Separate stems##separate'])
+m.split_model='uvr_denoise_lite'
+draw()
+assert(calls['##stem_denoised'] and calls['##stem_noise'] and not calls['##split_kit'])
+assert(calls['Разделить на стемы##separate'] or calls['Separate stems##separate'])
+draw('##stem_noise')
+assert(m.split_outputs.uvr_denoise_lite.noise)
+m.split_model='htdemucs_ft'
+draw('##split_kit')
+assert(m:split_kit('htdemucs_ft') and calls['##stem_kick'] and not calls['##stem_drums'])
+draw('##split_kit')
 m.engine=engine
 m.split_model='htdemucs'
 draw('##split_kit')
@@ -190,6 +216,18 @@ local function test_settings()
           assert(calls["##settings_back"] and not calls["##about"])
           if id=="models" then
             assert(width<510 and calls["##models_small"]==2 or width>=510 and calls["##models"]==4)
+            for _,tab in ipairs({"stems.cpp","audio.cpp"}) do
+              draw("##models_"..tab)
+              local count=0
+              for label in pairs(calls) do
+                local key=label:match("##model_(.+)$")
+                if key then
+                  assert(backend.models.models[key].engine==tab, "Model in wrong tab: "..key)
+                  count=count+1
+                end
+              end
+              assert(count==inventory[tab] and m.split_model==initial)
+            end
           elseif id=="engines" then
             assert(calls["Проверить обновления##drum_check"] or calls["Check for updates##drum_check"])
             assert(calls["Сохранить отчёт об ошибке##report_settings"] or calls["Save error report##report_settings"])

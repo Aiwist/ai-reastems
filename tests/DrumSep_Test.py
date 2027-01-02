@@ -15,14 +15,18 @@ def main():
     parser.add_argument("--app", type=Path, required=True, help="Installed Ai ReaStems with audio.cpp connected")
     parser.add_argument("--archives", type=Path, required=True, help="Directory holding the Core and Vulkan ZIPs")
     parser.add_argument("--kit", type=Path, required=True)
-    parser.add_argument("--mix", type=Path, required=True, help="HTDemucs GGUF")
+    parser.add_argument("--mix", type=Path, required=True, help="HTDemucs or HTDemucs 6s GGUF for audio.cpp")
     parser.add_argument("--wav", type=Path, required=True, help="Short stereo WAV, 44100 Hz")
     args = parser.parse_args()
     app = args.app.resolve(strict=True)
     catalog = json.loads((app / "models_catalog.json").read_text(encoding="utf-8"))
     kit_id = "mdx23c_drumsep"
     kit = catalog["models"][kit_id]
-    mix = catalog["models"]["htdemucs"]
+    mix_id = next((k for k in ("htdemucs", "htdemucs_6s")
+                   if catalog["models"][k]["bytes"] == args.mix.stat().st_size), None)
+    if not mix_id:
+        parser.error("--mix expects the HTDemucs or HTDemucs 6s weights for audio.cpp")
+    mix = catalog["models"][mix_id]
     runtime = catalog["drum_runtime"]
     ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     for path, spec in [(args.kit, kit), (args.mix, mix)] + [
@@ -69,7 +73,7 @@ def main():
         assert [x["name"] for x in drums["stems"]] == kit["stems"]
         assert job(**direct)["cached"]
         print("DrumSep, Unicode model and data paths, cache OK", flush=True)
-        source = dict(model="htdemucs", weights=str(args.mix.resolve()))
+        source = dict(model=mix_id, weights=str(args.mix.resolve()))
         raw = job(**source)
         assert [x["name"] for x in raw["stems"]] == mix["stems"]
         two = dict(**source, split_kit=True, kit_weights=str(model))

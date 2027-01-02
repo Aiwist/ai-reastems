@@ -1,4 +1,4 @@
-Ai ReaStems 0.9.1 — сведения о компонентах
+Ai ReaStems 0.10.0 — сведения о компонентах
 
 Код Ai ReaStems (Aiwist) распространяется под Apache License 2.0.
 Модули общей установки audio.cpp переиспользованы из Ai YuE2.
@@ -15,13 +15,32 @@ https://github.com/cfillion/reaimgui
 Шрифты Inter и JetBrains Mono используют SIL Open Font License 1.1.
 Значок настройки взят из Lucide. Тексты лицензий лежат в папке licenses.
 
-MDX23C DrumSep устанавливается по запросу вместе со stems.cpp для Windows
-x64 (Vulkan и CPU). Начальная версия 0.1.10. Обновления доступны вручную
-из официальных стабильных выпусков. Уведомления и лицензии компонентов
-остаются рядом с движком в папке данных. Лицензия движка — MIT.
-В репозитории весов лицензия модели не указана.
+При первой установке модели для stems.cpp скрипт при необходимости скачивает
+официальную сборку для Windows x64 (Vulkan и CPU). Начальная версия 0.1.10.
+Обновления доступны вручную. Уведомления и лицензии компонентов остаются
+рядом с движком в папке данных. Лицензия движка — MIT.
 https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10
+
+Веса моделей для stems.cpp распространяются отдельно. Условия использования
+зависят от модели. Для MDX23C DrumSep лицензия весов в репозитории не указана.
+
+UVR DeNoise Lite, UVR DeNoise, UVR DeEcho Normal, UVR DeEcho Aggressive, UVR DeEcho DeReverb
+https://huggingface.co/thepatch/uvr-vr-GGUF
+
+BS-RoFormer Room DeReverb
+https://huggingface.co/thepatch/bs-roformer-dereverb-room-GGUF
+
+MDX23C DrumSep
 https://huggingface.co/thepatch/mdx23c-drumsep-GGUF
+
+HTDemucs FT
+https://huggingface.co/thepatch/htdemucs-GGUF
+
+BS-RoFormer (ViperX 317)
+https://huggingface.co/thepatch/bs-roformer-viperx-317-GGUF
+
+MDX-Net Kim Vocal 2
+https://huggingface.co/thepatch/mdx-net-kim-vocal-2-GGUF
 
 Веса моделей для audio.cpp загружаются напрямую из репозитория audio-cpp/audio.cpp-gguf.
 DeFormer-S и DeFormer-M созданы Or Tal и Yossi Adi (Meta FAIR / Hebrew

@@ -70,7 +70,7 @@ local ok, failure = xpcall(function()
     assert(id == 'htdemucs', 'Кнопка отправила на установку другую модель.')
     install_requests = install_requests + 1
   end
-  assert(#backend.models.order == 8 and #backend.module:stem_names('mdx23c_drumsep') == 6, 'Неполный каталог моделей.')
+  assert(#backend.models.order == 17 and #backend.module:stem_names('mdx23c_drumsep') == 6, 'Неполный каталог моделей.')
   assert(#backend.module:stem_names('deformer_s') == 12, 'Неверное число выходов DeFormer.')
   backend.module.checked_directory = backend.module:engine().directory
   local engine, ready = backend.module:engine()
@@ -131,7 +131,8 @@ local ok, failure = xpcall(function()
       seen[label] = true
       r.ImGui_Button(ctx, label, ...)
       assert(not label:find('^Установить HTDemucs'), 'Кнопка установки осталась в главном окне.')
-      if frames >= 20 and label == 'Установить##model_htdemucs' then
+      if frames == 23 and label == 'stems.cpp##models_stems.cpp' then return true end
+      if frames >= 20 and frames < 23 and label == 'Установить##model_htdemucs' then
         local disabled = false
         for _, state in ipairs(disabled_stack) do disabled = disabled or state end
         assert(disabled == (frames == 21 or frames == 22), 'Неверное состояние кнопки установки.')
@@ -194,7 +195,7 @@ local ok, failure = xpcall(function()
         assert(backend.module.split_model == nil and empty_hint, 'Пустой список моделей отображается неверно.')
       end
       frames = frames + 1
-      if frames == 23 then
+      if frames == 25 then
         for _, id in ipairs(model_ids) do assert(drawn[id] and drawn[id] > 0, 'Не отрисована модель ' .. id) end
         assert(author_links == 1 and seen['RU##language1'], 'Не проверены карточка автора и оформление.')
         assert(settings_frames > 0 and seen['Проверить обновления'], 'Не отрисованы настройки движка.')
@@ -207,6 +208,7 @@ local ok, failure = xpcall(function()
         local zip = assert(json.read(report_path))
         assert(zip:sub(1, 4) == 'PK\003\004' and zip:find('diagnostics.json', 1, true)
           and zip:find('errors.log', 1, true) and not zip:find('hf_TEST_REDACTED', 1, true))
+        assert(seen['Установить##model_uvr_denoise'] and seen['Установить##model_bs_roformer_dereverb_room'])
         local model_count = 0
         for label in pairs(seen) do if label:find('##model_', 1, true) then model_count = model_count + 1 end end
         assert(model_count >= #backend.models.order, 'Не отрисована таблица моделей.')

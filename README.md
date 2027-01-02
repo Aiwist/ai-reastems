@@ -6,7 +6,7 @@
 
 Ai ReaStems splits audio into stems right inside REAPER. Select audio on a
 track, pick a model and choose which stems to add to the project. Processing
-runs locally with audio.cpp for mixes and vocals and stems.cpp for drum kits. Every selected stem appears on its own track
+runs locally with audio.cpp and stems.cpp. Every selected stem appears on its own track
 below the source or at the end of the project.
 
 Russian version: [README.ru.md](README.ru.md)
@@ -18,6 +18,7 @@ Russian version: [README.ru.md](README.ru.md)
 - Split a mix into up to 12 instruments with DeFormer.
 - Split into four or six stems with HTDemucs and BS-RoFormer SW.
 - Extract vocals and instrumental backing with the dedicated RoFormer models.
+- Remove noise, echo or reverb and listen to the removed signal separately.
 - Process one or several items on a track, respecting stretch markers and the
   playback rate of active takes. Gaps are filled with silence and overlaps are
   summed.
@@ -41,8 +42,12 @@ Click the gear in the top right to open Settings in the main window. The back
 arrow returns to the previous page. Click the gear again to return to your stems.
 The last card in Settings links to [Aiwist on Boosty](https://boosty.to/aiwist).
 
-Download models individually in **Settings → Models**. Ai ReaStems checks file size and
+In **Settings → Models**, select the **audio.cpp** or **stems.cpp** tab
+and click **Install** next to a model. The main window lists installed models
+only, grouped by engine. Ai ReaStems checks file size and
 SHA-256 before processing. DeFormer weights are licensed under CC BY-NC 4.0.
+
+### audio.cpp
 
 | Model | Output | GGUF download |
 | --- | --- | ---: |
@@ -53,23 +58,40 @@ SHA-256 before processing. DeFormer weights are licensed under CC BY-NC 4.0.
 | BS-RoFormer SW | drums, bass, vocals, guitar, piano, other | 188 MB |
 | Mel-Band RoFormer | vocals, instrumental | 457 MB |
 | BS-RoFormer ep368 | vocals, instrumental | 173 MB |
-| MDX23C DrumSep | kick, snare, toms, hi-hat, ride, crash | 438 MB |
 
 DeFormer provides separate acoustic and electric guitar stems, piano and keys,
 strings, winds, pitched percussion, sitar, effects, drums, bass and vocals.
 
+### stems.cpp
+
+The first model on this tab installs the [official stems.cpp 0.1.10 build](https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10)
+for Windows x64 (Core and Vulkan, 17 MB total) if needed. All ten models share
+this installation and run on Vulkan or CPU, independently of audio.cpp.
+
+| Model | Output | GGUF download |
+| --- | --- | ---: |
+| UVR DeNoise Lite | clean audio, noise | 17.6 MB |
+| UVR DeNoise | clean audio, noise | 126.7 MB |
+| UVR DeEcho Normal | de-echoed audio, echo | 126.7 MB |
+| UVR DeEcho Aggressive | de-echoed audio, echo | 126.7 MB |
+| UVR DeEcho DeReverb | dry audio, reverb | 223.1 MB |
+| BS-RoFormer Room DeReverb | dry audio, reverb | 117.8 MB |
+| MDX23C DrumSep | kick, snare, toms, hi-hat, ride, crash | 437.5 MB |
+| HTDemucs FT | drums, bass, other, vocals | 671.9 MB |
+| BS-RoFormer (ViperX 317) | vocals, instrumental | 639.1 MB |
+| MDX-Net Kim Vocal 2 | vocals, instrumental | 66.7 MB |
+
+Cleanup models select only the processed track by default. Enable **Review before inserting** to audition the removed noise, echo or reverb. Check the second track
+to import it as well.
+
 ### Drum kits
 
-Install **MDX23C DrumSep** under **Settings → Models → Drums**. The first install downloads
-the [official stems.cpp 0.1.10 build](https://github.com/betweentwomidnights/stems.cpp/releases/tag/v0.1.10)
-for Windows x64 (Core and Vulkan, 17 MB total) to the script data folder.
-Ai ReaStems verifies the files and reuses matching [DrumSep weights](https://huggingface.co/thepatch/mdx23c-drumsep-GGUF)
-when available. The weights have no stated license in the model repository.
+Install **MDX23C DrumSep** on the **stems.cpp** tab.
 
 - **Drum loop or isolated drums** — select MDX23C DrumSep directly. Choose Auto
   (Vulkan or CPU) or force CPU. This mode works without audio.cpp.
 - **Full mix** — pick a mix model and enable **Split into drum kit pieces**.
-  First, audio.cpp extracts the drums. DrumSep then splits only that stem.
+  First, the selected mix model extracts the drums. DrumSep then splits only that stem.
   The six kit pieces replace the combined drums track. Select the pieces and
   other instruments to keep. Leave the switch off for the original mix stems.
 
@@ -82,7 +104,7 @@ GPU settings stay in place.
 
 ### Updating stems.cpp
 
-In **Settings → Engines and diagnostics → stems.cpp · Drums**, select **Check for updates**.
+In **Settings → Engines and diagnostics → stems.cpp · Separation and cleanup**, select **Check for updates**.
 Ai ReaStems checks the [stable GitHub release](https://github.com/betweentwomidnights/stems.cpp/releases/latest)
 on demand. If a newer build is available, **Update to …** shows its version
 and download size.
@@ -90,7 +112,7 @@ and download size.
 The updater downloads Core and Vulkan for Windows x64, verifies the SHA-256
 digests and checks the command line interface before switching builds.
 Use **Restore version …** to switch back to the previous local build offline.
-Updates leave DrumSep weights and audio.cpp settings intact. See **stems.cpp log**
+Updates leave model weights and audio.cpp settings intact. See **stems.cpp log**
 for details.
 
 ## Installation via ReaPack
@@ -112,12 +134,13 @@ for details.
    **Run**.
 
 ReaPack installs the script, fonts and licenses. Ai ReaStems connects a compatible
-shared audio.cpp build when it starts. Use **Set up audio.cpp** if needed, then
-install a model in Settings.
+shared audio.cpp build when it starts. If your model requires audio.cpp and
+it is missing, click **Set up audio.cpp**. For cleanup, go straight to
+**Settings → Models → stems.cpp**.
 
 ## Installation on Windows
 
-Download `Ai_ReaStems_Setup_0.9.1_Windows.zip` from the **Releases** section.
+Download the Windows setup ZIP from **Releases**.
 Unpack the archive completely, run `Установить.bat` and choose the REAPER
 resource folder. The installer verifies the package, installs Ai ReaStems with
 ReaImGui if needed and adds the script to the Actions list. Windows x64 and REAPER x64 are supported.
@@ -134,12 +157,10 @@ previous settings.
 
 ### Upgrading from 0.2.6
 
-Open **Settings → Models** to install audio.cpp weights for mixes and vocals.
+Use the **audio.cpp** tab for HTDemucs, HTDemucs 6s and Mel-Band RoFormer.
 The previous stems.cpp weights for HTDemucs, HTDemucs 6s and Mel-Band RoFormer
-are incompatible. Compatible audio.cpp models and DrumSep weights can be reused.
+are incompatible. For the other models, Ai ReaStems can reuse matching GGUF files from your models folder.
 If the GitHub API returns HTTP 403, Ai ReaStems uses a built-in list of verified audio.cpp 0.9.9 downloads for CPU, Vulkan, CUDA 12.4 and CUDA 13.3. Updates can be checked again when the API is available. Preview builds are excluded.
-
-The 0.9.0 catalog no longer includes HTDemucs FT or the audio cleanup models.
 
 ## Folders and models
 

@@ -3,6 +3,9 @@ local here=debug.getinfo(1,'S').source:sub(2):match('^(.*)[/\\]')
 local Identity=dofile(here..'/drum_source.lua')
 local M={}
 M.composition_names={drums={'Барабаны','Drums'},bass={'Бас','Bass'},vocals={'Вокал','Vocals'},
+  denoised={'Без шума','Denoised'},noise={'Шум','Noise'},
+  no_echo={'Без эха','No echo'},echo={'Эхо','Echo'},
+  no_reverb={'Без реверберации','Dry'},noreverb={'Без реверберации','Dry'},reverb={'Реверберация','Reverb'},
   kick={'Бочка','Kick'},snare={'Малый барабан','Snare'},toms={'Томы','Toms'},
   hh={'Хай-хэт','Hi-Hat'},ride={'Райд','Ride'},crash={'Крэш','Crash'},
   other={'Остальное','Other'},guitar={'Гитара','Guitar'},piano={'Фортепиано','Piano'},
